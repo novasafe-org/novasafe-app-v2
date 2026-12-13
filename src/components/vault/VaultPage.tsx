@@ -20,11 +20,6 @@ import {
   Folder,
   SlidersHorizontal,
 } from "lucide-react";
-import {
-  getVaultDemoItems,
-  isVaultDemoItemId,
-  VAULT_DEMO_FOLDER_NAMES,
-} from "@/lib/vault/vault-demo-data";
 import { WorkspaceLayout } from "@/components/workspace/WorkspaceLayout";
 import { useWorkspaceSidebarCollapsed } from "@/components/workspace/workspace-sidebar-context";
 import { sidebarStripRowClass } from "@/lib/sidebar-layout";
@@ -37,6 +32,9 @@ import { toast } from "sonner";
 import type { VaultItem } from "@/lib/vault-types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  applyFolderLabels,
+  createVaultFolderAction,
+  listVaultFoldersAction,
   listVaultItemsAction,
   patchVaultItemAction,
   deleteVaultItemAction,
@@ -62,6 +60,7 @@ import { useEntitlements } from "@/lib/billing/use-entitlements";
 import { Link } from "@tanstack/react-router";
 
 const VAULT_ITEMS_QUERY_KEY = ["vault", "items"] as const;
+const VAULT_FOLDERS_QUERY_KEY = ["vault", "folders"] as const;
 const FOLDER_PREVIEW_LIMIT = 4;
 
 function timeAgo(ts: number) {
@@ -86,23 +85,34 @@ export type VaultPageProps = {
 
 export function VaultPage({ filter }: VaultPageProps) {
   const items = useVault((s) => s.items);
-  const vaults = useVault((s) => s.vaults);
-  const createVault = useVault((s) => s.createVault);
   const selectedId = useVault((s) => s.selectedId);
   const setSelected = useVault((s) => s.setSelected);
   const replaceItems = useVault((s) => s.replaceItems);
   const upsertItem = useVault((s) => s.upsertItem);
   const deleteLocalItem = useVault((s) => s.deleteItem);
   const hydratedRef = useRef(false);
-  const demoSeededRef = useRef(false);
   const queryClient = useQueryClient();
   const query = useUI((s) => s.query);
-  const [activeVault, setActiveVault] = useState<string | null>(null);
+  const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
+
+  const foldersQuery = useQuery({
+    queryKey: VAULT_FOLDERS_QUERY_KEY,
+    queryFn: () => listVaultFoldersAction(),
+    staleTime: 60_000,
+  });
 
   const itemsQuery = useQuery({
     queryKey: VAULT_ITEMS_QUERY_KEY,
-    queryFn: () => listVaultItemsAction(),
+    queryFn: () => listVaultItemsAction({ data: {} }),
     staleTime: 60_000,
+  });
+
+  const createFolderMutation = useMutation({
+    mutationFn: (name: string) => createVaultFolderAction({ data: { name } }),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: VAULT_FOLDERS_QUERY_KEY });
+      setActiveFolderId(result.folder.id);
+    },
   });
 
   const patchMutation = useMutation({
@@ -110,6 +120,7 @@ export function VaultPage({ filter }: VaultPageProps) {
       patchVaultItemAction({ data: { id: data.id, ...data.patch } }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: VAULT_ITEMS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: VAULT_FOLDERS_QUERY_KEY });
     },
   });
 
@@ -117,36 +128,17 @@ export function VaultPage({ filter }: VaultPageProps) {
     mutationFn: (id: string) => deleteVaultItemAction({ data: { id } }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: VAULT_ITEMS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: VAULT_FOLDERS_QUERY_KEY });
     },
   });
 
   useEffect(() => {
     if (!itemsQuery.data?.items) return;
     if (!hydratedRef.current) hydratedRef.current = true;
-    const fromApi = itemsQuery.data.items;
-    if (fromApi.length === 0 && !filter && import.meta.env.DEV) return;
+    const folders = foldersQuery.data?.folders ?? [];
+    const fromApi = applyFolderLabels(itemsQuery.data.items, folders);
     replaceItems(fromApi);
-  }, [itemsQuery.data, replaceItems, filter]);
-
-  useEffect(() => {
-    if (filter || !import.meta.env.DEV) return;
-    if (!itemsQuery.isFetched) return;
-    const fromApi = itemsQuery.data?.items ?? [];
-    if (fromApi.length > 0) return;
-    if (demoSeededRef.current) return;
-    demoSeededRef.current = true;
-    for (const name of VAULT_DEMO_FOLDER_NAMES) createVault(name);
-    const demoItems = getVaultDemoItems();
-    replaceItems(demoItems);
-    setSelected(demoItems[0]?.id ?? null);
-  }, [
-    filter,
-    itemsQuery.isFetched,
-    itemsQuery.data,
-    createVault,
-    replaceItems,
-    setSelected,
-  ]);
+  }, [itemsQuery.data, foldersQuery.data, replaceItems]);
 
   useEffect(() => {
     if (!itemsQuery.error) return;
@@ -154,15 +146,21 @@ export function VaultPage({ filter }: VaultPageProps) {
     toast.error("Could not load vault items from server.");
   }, [itemsQuery.error]);
 
+  useEffect(() => {
+    if (!foldersQuery.error) return;
+    console.error("[VaultPage] failed loading folders", foldersQuery.error);
+    toast.error("Could not load vault folders from server.");
+  }, [foldersQuery.error]);
+
   const scopedItems = useMemo(() => {
     return items.filter((i) => (filter ? filter(i) : !i.archived));
   }, [items, filter]);
 
   const list = useMemo(() => {
     const base =
-      activeVault == null
+      activeFolderId == null
         ? scopedItems
-        : scopedItems.filter((i) => i.vault === activeVault);
+        : scopedItems.filter((i) => i.folderId === activeFolderId);
     if (!query.trim()) return base;
     const q = query.toLowerCase();
     return base.filter(
@@ -172,31 +170,23 @@ export function VaultPage({ filter }: VaultPageProps) {
         i.domain?.toLowerCase().includes(q) ||
         i.tags.some((t) => t.toLowerCase().includes(q)),
     );
-  }, [scopedItems, query, activeVault]);
+  }, [scopedItems, query, activeFolderId]);
 
   const folderRows = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const name of vaults) counts.set(name, 0);
-    for (const item of scopedItems) {
-      counts.set(item.vault, (counts.get(item.vault) ?? 0) + 1);
-      if (!vaults.includes(item.vault) && !counts.has(item.vault)) {
-        counts.set(item.vault, 1);
-      }
-    }
-    const names = Array.from(
-      new Set([...vaults, ...scopedItems.map((i) => i.vault)]),
-    );
-    return names.map((name) => ({
-      name,
-      count: counts.get(name) ?? 0,
+    return (foldersQuery.data?.folders ?? []).map((folder) => ({
+      id: folder.id,
+      name: folder.name,
+      count: folder.itemCount,
     }));
-  }, [vaults, scopedItems]);
+  }, [foldersQuery.data]);
 
   const selected = useMemo(() => {
     if (!selectedId) return null;
     return scopedItems.find((i) => i.id === selectedId) ?? null;
   }, [selectedId, scopedItems]);
-  const loadingInitialData = !itemsQuery.data && itemsQuery.isFetching;
+  const loadingInitialData =
+    (!itemsQuery.data && itemsQuery.isFetching) ||
+    (!foldersQuery.data && foldersQuery.isFetching);
 
   if (loadingInitialData) {
     return <VaultLoadingSkeleton />;
@@ -209,21 +199,24 @@ export function VaultPage({ filter }: VaultPageProps) {
           items={list}
           allItemCount={scopedItems.length}
           folders={folderRows}
-          activeVault={activeVault}
-          onSelectVault={setActiveVault}
-          onCreateVault={() => {
+          activeFolderId={activeFolderId}
+          onSelectFolder={setActiveFolderId}
+          onCreateVault={async () => {
             const name = window.prompt("New vault name");
             const trimmed = name?.trim();
             if (!trimmed) return;
-            createVault(trimmed);
-            setActiveVault(trimmed);
+            try {
+              await createFolderMutation.mutateAsync(trimmed);
+              toast.success("Vault folder created");
+            } catch (err) {
+              toast.error(toActionMessage(err));
+            }
           }}
           selectedId={selectedId}
           onSelect={(id) => setSelected(id)}
           onToggleFavorite={async (item) => {
             const next = !item.favorite;
             upsertItem({ ...item, favorite: next });
-            if (isVaultDemoItemId(item.id)) return;
             try {
               const result = await patchMutation.mutateAsync({
                 id: item.id,
@@ -243,22 +236,16 @@ export function VaultPage({ filter }: VaultPageProps) {
       {selected ? (
         <Inspector
           item={selected}
-          onUpsert={upsertItem}
+          onUpsert={(item) =>
+            upsertItem(
+              applyFolderLabels([item], foldersQuery.data?.folders ?? [])[0] ?? item,
+            )
+          }
           onDelete={deleteLocalItem}
           onPatch={async (id, patch) => {
-            if (isVaultDemoItemId(id)) {
-              const current = items.find((i) => i.id === id);
-              if (!current) throw new Error("Item not found");
-              const next = { ...current, ...patch, updatedAt: Date.now() } as VaultItem;
-              upsertItem(next);
-              return { item: next };
-            }
             return patchMutation.mutateAsync({ id, patch });
           }}
-          onDeleteRemote={async (id) => {
-            if (isVaultDemoItemId(id)) return { status: "ok" as const };
-            return deleteMutation.mutateAsync(id);
-          }}
+          onDeleteRemote={async (id) => deleteMutation.mutateAsync(id)}
         />
       ) : (
         <EmptyInspector />
@@ -316,8 +303,8 @@ function VaultSidebarList({
   items,
   allItemCount,
   folders,
-  activeVault,
-  onSelectVault,
+  activeFolderId,
+  onSelectFolder,
   onCreateVault,
   selectedId,
   onSelect,
@@ -325,10 +312,10 @@ function VaultSidebarList({
 }: {
   items: VaultItem[];
   allItemCount: number;
-  folders: Array<{ name: string; count: number }>;
-  activeVault: string | null;
-  onSelectVault: (vault: string | null) => void;
-  onCreateVault: () => void;
+  folders: Array<{ id: string; name: string; count: number }>;
+  activeFolderId: string | null;
+  onSelectFolder: (folderId: string | null) => void;
+  onCreateVault: () => void | Promise<void>;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onToggleFavorite: (item: VaultItem) => void;
@@ -344,13 +331,13 @@ function VaultSidebarList({
     <div className={cn("pb-3 pt-3", sidebarCollapsed ? "px-0" : "px-2")}>
         <button
           type="button"
-          onClick={() => onSelectVault(null)}
+          onClick={() => onSelectFolder(null)}
           title="All Items"
           className={cn(
             "mb-3",
             sidebarStripRowClass({
               collapsed: sidebarCollapsed,
-              active: activeVault == null,
+              active: activeFolderId == null,
               tone: "vault",
             }),
             !sidebarCollapsed && "gap-2.5 py-2.5",
@@ -383,12 +370,12 @@ function VaultSidebarList({
 
           <ul className="space-y-0.5">
             {previewFolders.map((folder) => (
-              <li key={folder.name}>
+              <li key={folder.id}>
                 <FolderRow
                   name={folder.name}
                   count={folder.count}
-                  active={activeVault === folder.name}
-                  onSelect={() => onSelectVault(folder.name)}
+                  active={activeFolderId === folder.id}
+                  onSelect={() => onSelectFolder(folder.id)}
                 />
               </li>
             ))}
@@ -406,12 +393,12 @@ function VaultSidebarList({
               >
                 <ul className="min-h-0 overflow-hidden space-y-0.5">
                   {overflowFolders.map((folder) => (
-                    <li key={folder.name}>
+                    <li key={folder.id}>
                       <FolderRow
                         name={folder.name}
                         count={folder.count}
-                        active={activeVault === folder.name}
-                        onSelect={() => onSelectVault(folder.name)}
+                        active={activeFolderId === folder.id}
+                        onSelect={() => onSelectFolder(folder.id)}
                       />
                     </li>
                   ))}
@@ -670,10 +657,6 @@ function Inspector({
   }, [item.id]);
 
   useEffect(() => {
-    if (isVaultDemoItemId(item.id)) {
-      setLoadingDetails(false);
-      return;
-    }
     let cancelled = false;
     setLoadingDetails(true);
     getVaultItemAction({ data: { id: item.id, revealSensitive: true } })
