@@ -102,6 +102,19 @@ export function FeatureFlagsProvider({ children, authenticated = false }: Featur
 export function useFeatureFlags(): FeatureFlagsContextValue {
   const ctx = useContext(FeatureFlagsContext);
   if (!ctx) {
+    // Vite HMR can briefly remount shell components against a stale context
+    // module identity. Fall back to bootstrap flags instead of crashing the app.
+    if (import.meta.env.DEV) {
+      const boot = resolveBootstrapSnapshot(null);
+      return {
+        version: boot.snapshot.version,
+        flags: boot.snapshot.flags,
+        source: boot.source,
+        loading: false,
+        error: null,
+        refresh: async () => {},
+      };
+    }
     throw new Error("useFeatureFlags must be used within FeatureFlagsProvider");
   }
   return ctx;

@@ -9,6 +9,7 @@ import { createVaultItemAction, toActionMessage } from "@/lib/vault/server-actio
 import { CustomFieldsEditor } from "@/components/vault/item-sections";
 import type { CustomField } from "@/lib/vault-types";
 import { useQueryClient } from "@tanstack/react-query";
+import { useUI } from "@/lib/ui-store";
 
 const VAULT_ITEMS_QUERY_KEY = ["vault", "items"] as const;
 
@@ -16,6 +17,8 @@ export function NewItemModal({ open, onClose }: { open: boolean; onClose: () => 
   const upsertItem = useVault((s) => s.upsertItem);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const newItemType = useUI((s) => s.newItemType);
+  const setNewItemType = useUI((s) => s.setNewItemType);
   const [step, setStep] = useState<"pick" | "form">("pick");
   const [type, setType] = useState<keyof typeof TYPE_META>("password");
   const [title, setTitle] = useState("");
@@ -28,8 +31,12 @@ export function NewItemModal({ open, onClose }: { open: boolean; onClose: () => 
 
   useEffect(() => {
     if (open) {
-      setStep("pick");
-      setType("password");
+      const hinted =
+        newItemType && newItemType in TYPE_META
+          ? (newItemType as keyof typeof TYPE_META)
+          : null;
+      setStep(hinted ? "form" : "pick");
+      setType(hinted ?? "password");
       setTitle("");
       setUsername("");
       setPassword("");
@@ -37,8 +44,9 @@ export function NewItemModal({ open, onClose }: { open: boolean; onClose: () => 
       setNotes("");
       setCustomFields([]);
       setCreating(false);
+      if (hinted) setNewItemType(null);
     }
-  }, [open]);
+  }, [open, newItemType, setNewItemType]);
 
   useEffect(() => {
     if (!open) return;

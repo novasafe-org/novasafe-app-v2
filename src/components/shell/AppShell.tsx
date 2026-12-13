@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Outlet } from "@tanstack/react-router";
+import { Outlet, useRouterState } from "@tanstack/react-router";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { MobileNav } from "./MobileNav";
@@ -9,11 +9,14 @@ import { useFeatureFlag } from "@/lib/feature-flags";
 import { useVault } from "@/lib/vault-store";
 import { useUI } from "@/lib/ui-store";
 import { useSessionTimeout } from "@/lib/auth/use-session-timeout";
+import { cn } from "@/lib/utils";
 
 export function AppShell() {
   const theme = useVault((s) => s.theme);
   const { query, setQuery, newOpen, setNewOpen } = useUI();
   const sharingEnabled = useFeatureFlag("sharing");
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const isHome = path === "/home";
   useSessionTimeout();
 
   useEffect(() => {
@@ -40,7 +43,7 @@ export function AppShell() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         const el = document.querySelector<HTMLInputElement>(
-          'input[placeholder="Search your vault…"]',
+          'input[aria-label="Search vault"]',
         );
         el?.focus();
       }
@@ -50,13 +53,13 @@ export function AppShell() {
   }, [setNewOpen]);
 
   return (
-    <div className="canvas-bg h-[100dvh] w-full overflow-hidden">
-      <div className="mx-auto max-w-[1480px] h-full px-3 md:px-6 py-3 md:py-5 flex flex-col min-h-0">
-        <div className="glass-strong rounded-3xl overflow-hidden shadow-float flex flex-1 min-h-0">
+    <div className="h-[100dvh] w-full overflow-hidden bg-[color:var(--canvas)]">
+      <div className="mx-auto flex h-full max-w-[1440px] min-h-0 flex-col">
+        <div className="flex min-h-0 flex-1 overflow-hidden border-x border-hairline bg-surface">
           <Sidebar onNew={() => setNewOpen(true)} />
-          <div className="flex-1 flex flex-col min-w-0 min-h-0">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[color:var(--canvas)]">
             <TopBar query={query} onQuery={setQuery} onNew={() => setNewOpen(true)} />
-            <main className="flex-1 min-h-0 overflow-hidden">
+            <main className={cn("min-h-0 flex-1", isHome ? "overflow-y-auto" : "overflow-hidden")}>
               <Outlet />
             </main>
           </div>

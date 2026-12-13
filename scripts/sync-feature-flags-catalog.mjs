@@ -10,7 +10,7 @@ import { execSync } from "node:child_process";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const vendorDir = resolve(root, "vendor/feature-flags");
-const monorepoCatalog = resolve(root, "../../novasafe-backend/common/feature-flags");
+const monorepoCatalog = resolve(root, "../novasafe-backend/common/feature-flags");
 const forceRevendor = process.env.FORCE_FEATURE_FLAG_REVENDOR === "1";
 
 const copyCatalog = (source) => {

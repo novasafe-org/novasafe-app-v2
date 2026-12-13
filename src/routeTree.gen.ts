@@ -17,6 +17,7 @@ import { Route as AppSharedRouteImport } from './routes/_app.shared'
 import { Route as AppPasskeysRouteImport } from './routes/_app.passkeys'
 import { Route as AppOtpRouteImport } from './routes/_app.otp'
 import { Route as AppNotesRouteImport } from './routes/_app.notes'
+import { Route as AppHomeRouteImport } from './routes/_app.home'
 import { Route as AppFavoritesRouteImport } from './routes/_app.favorites'
 import { Route as AppEnterpriseRouteImport } from './routes/_app.enterprise'
 import { Route as AppDocumentsRouteImport } from './routes/_app.documents'
@@ -68,6 +69,11 @@ const AppOtpRoute = AppOtpRouteImport.update({
 const AppNotesRoute = AppNotesRouteImport.update({
   id: '/notes',
   path: '/notes',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHomeRoute = AppHomeRouteImport.update({
+  id: '/home',
+  path: '/home',
   getParentRoute: () => AppRoute,
 } as any)
 const AppFavoritesRoute = AppFavoritesRouteImport.update({
@@ -143,6 +149,7 @@ export interface FileRoutesByFullPath {
   '/documents': typeof AppDocumentsRoute
   '/enterprise': typeof AppEnterpriseRoute
   '/favorites': typeof AppFavoritesRoute
+  '/home': typeof AppHomeRoute
   '/notes': typeof AppNotesRoute
   '/otp': typeof AppOtpRoute
   '/passkeys': typeof AppPasskeysRoute
@@ -164,6 +171,7 @@ export interface FileRoutesByTo {
   '/documents': typeof AppDocumentsRoute
   '/enterprise': typeof AppEnterpriseRoute
   '/favorites': typeof AppFavoritesRoute
+  '/home': typeof AppHomeRoute
   '/notes': typeof AppNotesRoute
   '/otp': typeof AppOtpRoute
   '/passkeys': typeof AppPasskeysRoute
@@ -188,6 +196,7 @@ export interface FileRoutesById {
   '/_app/documents': typeof AppDocumentsRoute
   '/_app/enterprise': typeof AppEnterpriseRoute
   '/_app/favorites': typeof AppFavoritesRoute
+  '/_app/home': typeof AppHomeRoute
   '/_app/notes': typeof AppNotesRoute
   '/_app/otp': typeof AppOtpRoute
   '/_app/passkeys': typeof AppPasskeysRoute
@@ -212,6 +221,7 @@ export interface FileRouteTypes {
     | '/documents'
     | '/enterprise'
     | '/favorites'
+    | '/home'
     | '/notes'
     | '/otp'
     | '/passkeys'
@@ -233,6 +243,7 @@ export interface FileRouteTypes {
     | '/documents'
     | '/enterprise'
     | '/favorites'
+    | '/home'
     | '/notes'
     | '/otp'
     | '/passkeys'
@@ -256,6 +267,7 @@ export interface FileRouteTypes {
     | '/_app/documents'
     | '/_app/enterprise'
     | '/_app/favorites'
+    | '/_app/home'
     | '/_app/notes'
     | '/_app/otp'
     | '/_app/passkeys'
@@ -333,6 +345,13 @@ declare module '@tanstack/react-router' {
       path: '/notes'
       fullPath: '/notes'
       preLoaderRoute: typeof AppNotesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/home': {
+      id: '/_app/home'
+      path: '/home'
+      fullPath: '/home'
+      preLoaderRoute: typeof AppHomeRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/favorites': {
@@ -461,6 +480,7 @@ interface AppRouteChildren {
   AppDocumentsRoute: typeof AppDocumentsRoute
   AppEnterpriseRoute: typeof AppEnterpriseRoute
   AppFavoritesRoute: typeof AppFavoritesRoute
+  AppHomeRoute: typeof AppHomeRoute
   AppNotesRoute: typeof AppNotesRoute
   AppOtpRoute: typeof AppOtpRoute
   AppPasskeysRoute: typeof AppPasskeysRoute
@@ -475,6 +495,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppDocumentsRoute: AppDocumentsRoute,
   AppEnterpriseRoute: AppEnterpriseRoute,
   AppFavoritesRoute: AppFavoritesRoute,
+  AppHomeRoute: AppHomeRoute,
   AppNotesRoute: AppNotesRoute,
   AppOtpRoute: AppOtpRoute,
   AppPasskeysRoute: AppPasskeysRoute,
