@@ -66,10 +66,10 @@ export function ItemFavicon({
   return (
     <span
       className={cn(
-        "relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface ring-1 ring-hairline",
+        "relative flex shrink-0 flex-none items-center justify-center overflow-hidden rounded-full bg-surface ring-1 ring-inset ring-hairline",
         className,
       )}
-      style={{ width: px, height: px }}
+      style={{ width: px, height: px, minWidth: px, minHeight: px }}
     >
       <img
         src={getFavicon(normalizedUrl)}
@@ -77,8 +77,9 @@ export function ItemFavicon({
         width={size}
         height={size}
         loading="lazy"
+        decoding="async"
         onError={() => setErr(true)}
-        className="h-full w-full object-cover"
+        className="block size-[70%] max-h-full max-w-full object-contain"
       />
     </span>
   );

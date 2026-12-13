@@ -17,7 +17,8 @@ export function MobileNav() {
           const Icon = t.icon;
           const active =
             path === t.to ||
-            (t.to === "/vault" && path === "/") ||
+            (t.to === "/home" && (path === "/" || path === "/home")) ||
+            (t.to === "/vault" && path === "/vault") ||
             (t.to.startsWith("/account") && path.startsWith("/account"));
           return (
             <li key={t.to} className="text-center">

@@ -48,6 +48,7 @@ export interface CorePasswordVersion {
 
 export interface CoreVaultItem {
   id: string;
+  folderId?: string | null;
   type?: string;
   category?: string;
   title?: string;
@@ -77,14 +78,28 @@ export interface CustomFieldPayload {
 }
 
 export const vaultApi = {
-  listItems(token: string, options: { page?: number; limit?: number } = {}) {
+  listItems(
+    token: string,
+    options: {
+      page?: number;
+      limit?: number;
+      folderId?: string | null;
+      unfiled?: boolean;
+    } = {},
+  ) {
+    const query: Record<string, string | number> = {
+      page: options.page ?? 1,
+      limit: options.limit ?? 100,
+    };
+    if (options.unfiled) {
+      query.unfiled = "true";
+    } else if (options.folderId) {
+      query.folderId = options.folderId;
+    }
     return apiFetch<VaultListEnvelope<CoreVaultItem>>(`${PREFIX}/items`, {
       method: "GET",
       token,
-      query: {
-        page: options.page ?? 1,
-        limit: options.limit ?? 100,
-      },
+      query,
     });
   },
 

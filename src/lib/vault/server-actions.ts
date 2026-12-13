@@ -3,11 +3,13 @@ import { z } from "zod";
 
 import {
   ApiError,
+  foldersApi,
   vaultApi,
   type CoreCustomField,
   type CorePasswordVersion,
   type CoreVaultItem,
   type CustomFieldPayload,
+  type VaultFolderRecord,
 } from "@/lib/api";
 import type { CustomField, ItemType, VaultItem } from "@/lib/vault-types";
 import { toOptionalTimestamp } from "@/lib/vault-dates";
@@ -79,6 +81,7 @@ export function mapCoreItem(item: CoreVaultItem): VaultItem {
     tags: item.tags ?? [],
     favorite: Boolean(item.isFavorite),
     archived: false,
+    folderId: item.folderId ? String(item.folderId) : null,
     vault: "Personal",
     createdAt: toTs(item.createdAt),
     updatedAt: toTs(item.updatedAt),
@@ -158,13 +161,72 @@ async function syncCustomFieldsInternal(
   return refreshVaultItem(token, itemId);
 }
 
-export const listVaultItemsAction = createServerFn({ method: "GET" }).handler(
-  async (): Promise<{ items: VaultItem[] }> => {
+export type VaultFolder = VaultFolderRecord;
+
+export function applyFolderLabels(
+  items: VaultItem[],
+  folders: Array<Pick<VaultFolder, "id" | "name">>,
+): VaultItem[] {
+  const byId = new Map(folders.map((folder) => [folder.id, folder.name]));
+  return items.map((item) => ({
+    ...item,
+    vault: item.folderId ? (byId.get(item.folderId) ?? "Vault") : "Personal",
+  }));
+}
+
+export const listVaultFoldersAction = createServerFn({ method: "GET" }).handler(
+  async (): Promise<{ folders: VaultFolder[] }> => {
     const token = requireToken();
-    const response = await vaultApi.pullSync(token);
-    return { items: (response.data || []).map(mapCoreItem) };
+    const response = await foldersApi.list(token);
+    return { folders: response.data ?? [] };
   },
 );
+
+const listItemsQuerySchema = z.object({
+  folderId: z.string().min(1).optional(),
+  unfiled: z.boolean().optional(),
+  page: z.number().int().positive().optional(),
+  limit: z.number().int().positive().max(200).optional(),
+});
+
+export const listVaultItemsAction = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) =>
+    input === undefined ? {} : listItemsQuerySchema.parse(input),
+  )
+  .handler(async ({ data }): Promise<{ items: VaultItem[] }> => {
+    const token = requireToken();
+    const folderId = data.folderId;
+    const unfiled = data.unfiled;
+
+    if (folderId || unfiled) {
+      const response = await vaultApi.listItems(token, {
+        folderId: folderId ?? undefined,
+        unfiled,
+        page: data.page ?? 1,
+        limit: data.limit ?? 200,
+      });
+      return { items: (response.data || []).map(mapCoreItem) };
+    }
+
+    const response = await vaultApi.pullSync(token);
+    return { items: (response.data || []).map(mapCoreItem) };
+  });
+
+const createFolderSchema = z.object({
+  name: z.string().trim().min(1),
+  color: z.string().optional(),
+});
+
+export const createVaultFolderAction = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => createFolderSchema.parse(input))
+  .handler(async ({ data }): Promise<{ folder: VaultFolder }> => {
+    const token = requireToken();
+    const response = await foldersApi.create(token, {
+      name: data.name.trim(),
+      color: data.color,
+    });
+    return { folder: response.data };
+  });
 
 const getItemSchema = z.object({
   id: z.string().min(1),

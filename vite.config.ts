@@ -37,8 +37,11 @@ export default defineConfig({
     preview: {
       port: resolveDevPort(),
     },
-    ssr: {
-      noExternal: true,
-    },
+    // Cloudflare/Workers need deps bundled. Local Node SSR must leave React
+    // external — Vite's ESM module runner can't eval React's CJS `module.exports`
+    // (ReferenceError: module is not defined).
+    ssr: useCloudflare
+      ? { noExternal: true }
+      : { noExternal: ["@novasafe/feature-flags"] },
   },
 });

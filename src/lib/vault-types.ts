@@ -41,6 +41,8 @@ export interface VaultItem {
   tags: string[];
   favorite: boolean;
   archived?: boolean;
+  /** Backend vault folder id (flat folders API). */
+  folderId?: string | null;
   vault: string;
   createdAt: number;
   updatedAt: number;

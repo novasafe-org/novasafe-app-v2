@@ -23,3 +23,6 @@ export type { SettingsApi, SessionDevice } from "./endpoints/settings";
 
 export { dashboardApi } from "./endpoints/dashboard";
 export type { DashboardApi, DashboardOverview, DashboardSecuritySummary } from "./endpoints/dashboard";
+
+export { foldersApi } from "./endpoints/folders";
+export type { FoldersApi, VaultFolderRecord } from "./endpoints/folders";

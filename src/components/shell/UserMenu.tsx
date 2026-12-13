@@ -65,7 +65,7 @@ export function UserMenu() {
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="size-9 rounded-full brand-gradient grid place-items-center text-white text-xs font-semibold shadow-float hover:opacity-95 transition"
+        className="size-8 rounded-full bg-[color:var(--brand-soft)] text-brand text-xs font-semibold grid place-items-center transition hover:bg-[color:var(--brand-soft)]/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"
         title={session.user.name || session.user.email}
       >
         {initials}
