@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.8
+
+### Changed
+
+Vault workspace UI, shared sidebar shell, and live API wiring for Home and Vault
+
 ## v1.1.7
 
 ### Changed
