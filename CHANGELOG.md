@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.9
+
+### Changed
+
+fix(deploy): bundle React into Lambda SSR zip
+
 ## v1.1.8
 
 ### Changed
