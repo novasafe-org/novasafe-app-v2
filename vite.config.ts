@@ -25,6 +25,16 @@ function resolveDevPort(): number | undefined {
  */
 const useCloudflare = process.env.BUILD_TARGET === "cloudflare";
 
+/** Vite `build` (Lambda zip, Node start, Cloudflare) — not `vite dev`. */
+const isProductionSsrBuild = process.argv.includes("build");
+
+/**
+ * Production SSR (Lambda) has no node_modules in the zip — bundle React and
+ * other runtime deps. `vite dev` keeps React external: Vite's ESM runner cannot
+ * eval React's CJS `module.exports` (ReferenceError: module is not defined).
+ */
+const bundleSsrDependencies = useCloudflare || isProductionSsrBuild;
+
 export default defineConfig({
   cloudflare: useCloudflare ? {} : false,
   tanstackStart: {
@@ -37,10 +47,7 @@ export default defineConfig({
     preview: {
       port: resolveDevPort(),
     },
-    // Cloudflare/Workers need deps bundled. Local Node SSR must leave React
-    // external — Vite's ESM module runner can't eval React's CJS `module.exports`
-    // (ReferenceError: module is not defined).
-    ssr: useCloudflare
+    ssr: bundleSsrDependencies
       ? { noExternal: true }
       : { noExternal: ["@novasafe/feature-flags"] },
   },

@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -77,6 +78,37 @@ const run = (command, options = {}) => {
   execSync(command, { stdio: "inherit", ...options });
 };
 
+const BARE_RUNTIME_IMPORT =
+  /\bfrom\s+['"](react|react-dom|react\/jsx-runtime|react\/jsx-dev-runtime)['"]|\bimport\s*\(\s*['"](react|react-dom)['"]\s*\)|\bimport\s+['"](react|react-dom)['"]/;
+
+function collectJsFiles(dir, acc = []) {
+  if (!existsSync(dir)) return acc;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) collectJsFiles(full, acc);
+    else if (/\.(m?js|cjs)$/.test(entry.name)) acc.push(full);
+  }
+  return acc;
+}
+
+/** Lambda zip has no node_modules — server bundle must inline React. */
+function assertReactBundled(serverDir) {
+  const files = collectJsFiles(serverDir);
+  const hits = [];
+  for (const filePath of files) {
+    const text = readFileSync(filePath, "utf8");
+    if (BARE_RUNTIME_IMPORT.test(text)) {
+      hits.push(filePath.replace(serverDir, "dist/server"));
+    }
+  }
+  if (hits.length > 0) {
+    console.error(
+      `::error::SSR bundle still imports react as a package (Lambda has no node_modules):\n${hits.join("\n")}`,
+    );
+    process.exit(1);
+  }
+}
+
 const assertPackage = (packageDir) => {
   const required = [
     join(packageDir, "dist/runtimes/lambda.mjs"),
@@ -98,6 +130,8 @@ const assertPackage = (packageDir) => {
     console.error("::error::Lambda package must not include node_modules");
     process.exit(1);
   }
+
+  assertReactBundled(join(packageDir, "dist/server"));
 };
 
 const { output, envFile } = parseArgs();
