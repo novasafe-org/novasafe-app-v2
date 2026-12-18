@@ -26,3 +26,11 @@ export type { DashboardApi, DashboardOverview, DashboardSecuritySummary } from "
 
 export { foldersApi } from "./endpoints/folders";
 export type { FoldersApi, VaultFolderRecord } from "./endpoints/folders";
+
+export { documentsApi } from "./endpoints/documents";
+export type {
+  DocumentsApi,
+  DocumentRecord,
+  DocumentFolderRecord,
+  NasAuthInfo,
+} from "./endpoints/documents";
