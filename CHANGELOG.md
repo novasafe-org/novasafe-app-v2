@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.11
+
+### Changed
+
+feat(documents): redesign Documents workspace UI
+
 ## v1.1.10
 
 ### Changed
