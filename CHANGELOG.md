@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.10
+
+### Changed
+
+feat(documents): NAS-backed Documents API with mobile parity
+
 ## v1.1.9
 
 ### Changed
