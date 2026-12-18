@@ -68,8 +68,8 @@ export function DocumentsWorkspaceSidebar() {
   });
 
   return (
-    <div className="flex h-full min-h-0 flex-col px-2 pb-3 pt-2">
-      <div className="mb-2 flex items-center justify-between px-2.5">
+    <div className="flex h-full min-h-0 flex-col px-2.5 pb-3 pt-2">
+      <div className="mb-2.5 flex items-center justify-between px-2">
         <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
           Folders
         </div>
@@ -77,7 +77,7 @@ export function DocumentsWorkspaceSidebar() {
           type="button"
           aria-label="Create folder"
           title="Create folder"
-          className="inline-flex size-7 items-center justify-center rounded-lg text-brand hover:bg-muted"
+          className="inline-flex size-7 items-center justify-center rounded-lg text-brand transition-colors hover:bg-accent"
           onClick={() => {
             const name = window.prompt("Folder name")?.trim();
             if (!name) return;
@@ -97,7 +97,14 @@ export function DocumentsWorkspaceSidebar() {
             folderId === null ? "bg-accent text-brand-ink" : "text-ink-muted hover:bg-muted/70",
           )}
         >
-          <Files className="size-4 shrink-0" strokeWidth={1.75} />
+          <span
+            className={cn(
+              "grid size-8 shrink-0 place-items-center rounded-lg",
+              folderId === null ? "bg-brand/15 text-brand" : "bg-muted text-ink-muted",
+            )}
+          >
+            <Files className="size-4" strokeWidth={1.75} />
+          </span>
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">All Documents</span>
           <span className="text-[11px] tabular-nums text-ink-faint">{documents.length}</span>
         </button>
@@ -105,7 +112,7 @@ export function DocumentsWorkspaceSidebar() {
         {workspace.isLoading && (
           <div className="space-y-2 px-1 pt-2">
             {Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="h-9 animate-pulse rounded-xl bg-muted/70" />
+              <div key={i} className="h-10 animate-pulse rounded-xl bg-muted/70" />
             ))}
           </div>
         )}
@@ -120,11 +127,15 @@ export function DocumentsWorkspaceSidebar() {
                 folderId === f.id ? "bg-accent text-brand-ink" : "text-ink-muted hover:bg-muted/70",
               )}
             >
-              <Folder className="size-4 shrink-0" strokeWidth={1.75} />
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-amber-500/15 text-amber-600">
+                <Folder className="size-4" strokeWidth={1.5} fill="currentColor" />
+              </span>
               <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{f.name}</span>
-              <span className="text-[11px] tabular-nums text-ink-faint">{counts[f.id] ?? 0}</span>
+              <span className="text-[11px] tabular-nums text-ink-faint group-hover:opacity-0">
+                {counts[f.id] ?? 0}
+              </span>
             </button>
-            <div className="absolute right-1 top-1/2 hidden -translate-y-1/2 gap-0.5 group-hover:flex">
+            <div className="absolute right-1.5 top-1/2 hidden -translate-y-1/2 gap-0.5 group-hover:flex">
               <button
                 type="button"
                 aria-label={`Rename ${f.name}`}
@@ -164,7 +175,7 @@ export function DocumentsWorkspaceSidebar() {
           <button
             type="button"
             onClick={() => setFoldersExpanded(!foldersExpanded)}
-            className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold text-brand hover:bg-muted/60"
+            className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold text-brand transition-colors hover:bg-muted/60"
           >
             {foldersExpanded ? (
               <>

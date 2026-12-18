@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
   Download,
   FileSpreadsheet,
   FileText,
+  Folder,
   FolderInput,
   Grid2X2,
   Image as ImageIcon,
   LayoutList,
   Loader2,
+  Lock,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -73,6 +76,75 @@ function TypeIcon({
   if (kind === "image") return <ImageIcon className={className ?? "size-4"} strokeWidth={1.75} />;
   if (kind === "sheet") return <FileSpreadsheet className={className ?? "size-4"} strokeWidth={1.75} />;
   return <FileText className={className ?? "size-4"} strokeWidth={1.75} />;
+}
+
+function typeBadgeStyles(kind: ReturnType<typeof kindFromMime>) {
+  switch (kind) {
+    case "image":
+      return "bg-sky-500/12 text-sky-700 dark:text-sky-300";
+    case "pdf":
+      return "bg-rose-500/12 text-rose-700 dark:text-rose-300";
+    case "sheet":
+      return "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300";
+    case "doc":
+      return "bg-brand/12 text-brand";
+    default:
+      return "bg-muted text-ink-muted";
+  }
+}
+
+function TypeBadge({ kind }: { kind: ReturnType<typeof kindFromMime> }) {
+  const label =
+    kind === "image"
+      ? "IMAGE"
+      : kind === "pdf"
+        ? "PDF"
+        : kind === "sheet"
+          ? "SHEET"
+          : kind === "doc"
+            ? "DOC"
+            : "FILE";
+  return (
+    <span
+      className={cn(
+        "inline-flex h-5 items-center rounded-md px-1.5 text-[10px] font-semibold tracking-wide",
+        typeBadgeStyles(kind),
+      )}
+    >
+      {label}
+    </span>
+  );
+}
+
+function DocumentsHero() {
+  return (
+    <section className="relative overflow-hidden rounded-2xl border border-brand/15 bg-gradient-to-br from-[#5B8DEF] via-[#4A7AE8] to-[#3D6FE0] px-5 py-5 text-white shadow-float sm:px-7 sm:py-6">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -right-8 -top-10 size-48 rounded-full bg-white/10 blur-2xl"
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -bottom-16 left-1/3 size-56 rounded-full bg-white/10 blur-3xl"
+      />
+      <div className="relative flex items-center justify-between gap-6">
+        <div className="min-w-0 max-w-xl">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.65rem]">Documents</h1>
+          <p className="mt-1.5 text-sm leading-relaxed text-white/85">
+            Store, organize and access your important documents securely.
+          </p>
+        </div>
+        <div className="relative hidden shrink-0 sm:block" aria-hidden>
+          <div className="relative grid size-[4.75rem] place-items-center rounded-2xl bg-white/15 shadow-lg ring-1 ring-white/25 backdrop-blur-sm">
+            <Folder className="size-10 text-amber-200" strokeWidth={1.5} fill="currentColor" />
+            <span className="absolute -bottom-1 -right-1 grid size-7 place-items-center rounded-full bg-white text-brand shadow-md ring-2 ring-[#4A7AE8]">
+              <Lock className="size-3.5" strokeWidth={2.25} />
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 function matchesType(doc: ClientDocument, filter: DocTypeFilter) {
@@ -308,239 +380,228 @@ export function DocumentsPage() {
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline px-5 py-4">
-        <div className="min-w-0">
-          <h1 className="text-lg font-semibold text-ink">Documents</h1>
-          <p className="text-xs text-ink-muted">
-            Store, organize and access your important documents securely.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-hairline p-0.5">
-            <button
-              type="button"
-              aria-label="List view"
-              onClick={() => setViewMode("list")}
-              className={cn(
-                "inline-flex size-8 items-center justify-center rounded-md",
-                viewMode === "list" ? "bg-accent text-brand" : "text-ink-muted hover:bg-muted",
-              )}
-            >
-              <LayoutList className="size-4" strokeWidth={1.75} />
-            </button>
-            <button
-              type="button"
-              aria-label="Grid view"
-              onClick={() => setViewMode("grid")}
-              className={cn(
-                "inline-flex size-8 items-center justify-center rounded-md",
-                viewMode === "grid" ? "bg-accent text-brand" : "text-ink-muted hover:bg-muted",
-              )}
-            >
-              <Grid2X2 className="size-4" strokeWidth={1.75} />
-            </button>
-          </div>
-          <CreateFolderButton onCreated={invalidate} />
-          <button
-            type="button"
-            onClick={() => setUploadOpen(true)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3 text-sm font-medium text-brand-foreground shadow-float"
-          >
-            <Upload className="size-4" strokeWidth={1.75} />
-            Upload Document
-          </button>
-        </div>
-      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto no-scrollbar">
+        <div className="space-y-4 px-4 py-4 sm:px-5 sm:py-5">
+          <DocumentsHero />
 
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-5 py-3">
-        <div className="relative min-w-[180px] flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-faint" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search documents..."
-            className="h-9 w-full rounded-lg border border-hairline bg-surface pl-8 pr-8 text-sm outline-none focus:ring-2 focus:ring-brand/25"
-          />
-          {search ? (
-            <button
-              type="button"
-              aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink"
-              onClick={() => setSearch("")}
-            >
-              <X className="size-3.5" />
-            </button>
-          ) : null}
-        </div>
-        <select
-          value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value as DocTypeFilter)}
-          className="h-9 rounded-lg border border-hairline bg-surface px-2 text-xs text-ink"
-          aria-label="File type filter"
-        >
-          <option value="all">All types</option>
-          <option value="pdf">PDF</option>
-          <option value="images">Images</option>
-          <option value="documents">Documents</option>
-          <option value="sheets">Spreadsheets</option>
-          <option value="other">Other</option>
-        </select>
-        <select
-          value={sort}
-          onChange={(e) => setSort(e.target.value as DocSort)}
-          className="h-9 rounded-lg border border-hairline bg-surface px-2 text-xs text-ink"
-          aria-label="Sort documents"
-        >
-          <option value="modified">Last modified</option>
-          <option value="added">Recently added</option>
-          <option value="name-asc">Name A–Z</option>
-          <option value="name-desc">Name Z–A</option>
-          <option value="size">File size</option>
-        </select>
-      </div>
-
-      {selectedIds.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-accent/40 px-5 py-2 text-xs">
-          <span className="font-semibold text-ink">{selectedIds.length} selected</span>
-          <button type="button" className="rounded-md px-2 py-1 hover:bg-muted" onClick={bulkMove}>
-            Move
-          </button>
-          <button type="button" className="rounded-md px-2 py-1 text-destructive hover:bg-destructive/10" onClick={bulkDelete}>
-            Delete
-          </button>
-          <button type="button" className="rounded-md px-2 py-1 hover:bg-muted" onClick={clearSelection}>
-            Clear
-          </button>
-        </div>
-      )}
-
-      {/* Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 no-scrollbar">
-        <div className="mb-2 text-xs text-ink-muted">
-          {currentFolderName} · {filtered.length} file{filtered.length === 1 ? "" : "s"}
-        </div>
-
-        {workspaceQuery.isLoading ? (
-          <div className="space-y-2">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="h-12 animate-pulse rounded-xl bg-muted/70" />
-            ))}
-          </div>
-        ) : workspaceQuery.isError ? (
-          <EmptyBlock
-            title="Could not load documents"
-            description={toActionMessage(workspaceQuery.error, "Check your connection and try again.")}
-            actionLabel="Retry"
-            onAction={() => void workspaceQuery.refetch()}
-          />
-        ) : filtered.length === 0 ? (
-          <EmptyBlock
-            title={
-              search || typeFilter !== "all"
-                ? "No matching documents."
-                : folderId
-                  ? "This folder is empty."
-                  : "Your documents, all in one place."
-            }
-            description={
-              search || typeFilter !== "all"
-                ? "Try a different name or adjust your filters."
-                : folderId
-                  ? "Add documents here to keep everything organized."
-                  : "Upload important files and keep them organized in your secure vault."
-            }
-            actionLabel={search || typeFilter !== "all" ? "Clear filters" : "Upload Document"}
-            onAction={() => {
-              if (search || typeFilter !== "all") {
-                setSearch("");
-                setTypeFilter("all");
-              } else {
-                setUploadOpen(true);
-              }
-            }}
-          />
-        ) : viewMode === "list" ? (
-          <div className="overflow-hidden rounded-xl border border-hairline bg-surface">
-            <div className="hidden grid-cols-[36px_minmax(0,1.6fr)_minmax(0,0.8fr)_72px_72px_100px_40px] gap-2 border-b border-hairline px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-ink-faint md:grid">
-              <span />
-              <span>Name</span>
-              <span>Folder</span>
-              <span>Type</span>
-              <span>Size</span>
-              <span>Modified</span>
-              <span />
+          {/* Toolbar — search, filters, view, actions on one row */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[160px] flex-1 basis-[14rem]">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-faint" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search documents..."
+                className="h-9 w-full rounded-xl border border-hairline bg-surface pl-8 pr-8 text-sm outline-none transition-shadow focus:ring-2 focus:ring-brand/25"
+              />
+              {search ? (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink"
+                  onClick={() => setSearch("")}
+                >
+                  <X className="size-3.5" />
+                </button>
+              ) : null}
             </div>
-            {filtered.map((doc, i) => {
-              const kind = kindFromMime(doc.mimeType, doc.title);
-              const selected = selectedIds.includes(doc.id);
-              return (
-                <div
-                  key={doc.id}
-                  className={cn(
-                    "grid grid-cols-[36px_minmax(0,1fr)_40px] items-center gap-2 px-3 py-2.5 md:grid-cols-[36px_minmax(0,1.6fr)_minmax(0,0.8fr)_72px_72px_100px_40px]",
-                    i > 0 && "border-t border-hairline",
-                    selected ? "bg-accent/60" : "hover:bg-muted/50",
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    checked={selected}
-                    onChange={() => toggleSelected(doc.id)}
-                    aria-label={`Select ${doc.title}`}
-                    className="size-4 accent-[var(--color-brand,#2863E9)]"
-                  />
-                  <button
-                    type="button"
-                    className="flex min-w-0 items-center gap-2.5 text-left"
-                    onClick={() => setPreviewId(doc.id)}
-                  >
-                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-brand">
-                      <TypeIcon kind={kind} />
-                    </span>
-                    <span className="min-w-0 truncate text-sm font-medium text-ink">{doc.title}</span>
-                  </button>
-                  <span className="hidden truncate text-xs text-ink-muted md:block">
-                    {doc.folderId ? folderNameById.get(doc.folderId) ?? "—" : "Unfiled"}
-                  </span>
-                  <span className="hidden text-xs text-ink-muted md:block">{kind.toUpperCase()}</span>
-                  <span className="hidden text-xs text-ink-muted md:block">{formatBytes(doc.sizeBytes)}</span>
-                  <span className="hidden text-xs text-ink-muted md:block">
-                    {relativeTime(doc.updatedAt || doc.createdAt)}
-                  </span>
-                  <RowMenu
-                    onOpen={() => setPreviewId(doc.id)}
-                    onRename={() => onRename(doc)}
-                    onMove={() => onMove(doc)}
-                    onShare={() => openShare(doc.title)}
-                    onDownload={() => void downloadOne(doc)}
-                    onDelete={() => onDelete(doc)}
-                  />
-                </div>
-              );
-            })}
+
+            <div className="relative">
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value as DocTypeFilter)}
+                className="h-9 appearance-none rounded-xl border border-hairline bg-surface py-0 pl-3 pr-8 text-xs font-medium text-ink outline-none focus:ring-2 focus:ring-brand/25"
+                aria-label="File type filter"
+              >
+                <option value="all">All types</option>
+                <option value="pdf">PDF</option>
+                <option value="images">Images</option>
+                <option value="documents">Documents</option>
+                <option value="sheets">Spreadsheets</option>
+                <option value="other">Other</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-faint" />
+            </div>
+
+            <div className="relative">
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as DocSort)}
+                className="h-9 appearance-none rounded-xl border border-hairline bg-surface py-0 pl-3 pr-8 text-xs font-medium text-ink outline-none focus:ring-2 focus:ring-brand/25"
+                aria-label="Sort documents"
+              >
+                <option value="modified">Last modified</option>
+                <option value="added">Recently added</option>
+                <option value="name-asc">Name A–Z</option>
+                <option value="name-desc">Name Z–A</option>
+                <option value="size">File size</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-faint" />
+            </div>
+
+            <div className="inline-flex rounded-xl border border-hairline bg-surface p-0.5">
+              <button
+                type="button"
+                aria-label="List view"
+                onClick={() => setViewMode("list")}
+                className={cn(
+                  "inline-flex size-8 items-center justify-center rounded-lg transition-colors",
+                  viewMode === "list" ? "bg-accent text-brand" : "text-ink-muted hover:bg-muted",
+                )}
+              >
+                <LayoutList className="size-4" strokeWidth={1.75} />
+              </button>
+              <button
+                type="button"
+                aria-label="Grid view"
+                onClick={() => setViewMode("grid")}
+                className={cn(
+                  "inline-flex size-8 items-center justify-center rounded-lg transition-colors",
+                  viewMode === "grid" ? "bg-accent text-brand" : "text-ink-muted hover:bg-muted",
+                )}
+              >
+                <Grid2X2 className="size-4" strokeWidth={1.75} />
+              </button>
+            </div>
+
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <CreateFolderButton onCreated={invalidate} />
+              <button
+                type="button"
+                onClick={() => setUploadOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-brand px-3.5 text-sm font-medium text-brand-foreground shadow-float transition-opacity hover:opacity-95"
+              >
+                <Upload className="size-4" strokeWidth={1.75} />
+                Upload Document
+              </button>
+            </div>
           </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {filtered.map((doc) => {
-              const kind = kindFromMime(doc.mimeType, doc.title);
-              const selected = selectedIds.includes(doc.id);
-              return (
-                <div
-                  key={doc.id}
-                  className={cn(
-                    "rounded-xl border border-hairline bg-surface p-3",
-                    selected ? "ring-2 ring-brand/30" : "hover:bg-muted/40",
-                  )}
-                >
-                  <div className="mb-2 flex items-start justify-between gap-2">
+
+          {selectedIds.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand/20 bg-accent/50 px-3 py-2 text-xs">
+              <span className="font-semibold text-ink">{selectedIds.length} selected</span>
+              <button type="button" className="rounded-lg px-2 py-1 hover:bg-muted" onClick={bulkMove}>
+                Move
+              </button>
+              <button
+                type="button"
+                className="rounded-lg px-2 py-1 text-destructive hover:bg-destructive/10"
+                onClick={bulkDelete}
+              >
+                Delete
+              </button>
+              <button type="button" className="rounded-lg px-2 py-1 hover:bg-muted" onClick={clearSelection}>
+                Clear
+              </button>
+            </div>
+          )}
+
+          <div className="text-xs text-ink-muted">
+            {currentFolderName} · {filtered.length} file{filtered.length === 1 ? "" : "s"}
+          </div>
+
+          {workspaceQuery.isLoading ? (
+            <div className="space-y-2">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="h-14 animate-pulse rounded-xl bg-muted/70" />
+              ))}
+            </div>
+          ) : workspaceQuery.isError ? (
+            <EmptyBlock
+              title="Could not load documents"
+              description={toActionMessage(workspaceQuery.error, "Check your connection and try again.")}
+              actionLabel="Retry"
+              onAction={() => void workspaceQuery.refetch()}
+            />
+          ) : filtered.length === 0 ? (
+            <EmptyBlock
+              title={
+                search || typeFilter !== "all"
+                  ? "No matching documents."
+                  : folderId
+                    ? "This folder is empty."
+                    : "Your documents, all in one place."
+              }
+              description={
+                search || typeFilter !== "all"
+                  ? "Try a different name or adjust your filters."
+                  : folderId
+                    ? "Add documents here to keep everything organized."
+                    : "Upload important files and keep them organized in your secure vault."
+              }
+              actionLabel={search || typeFilter !== "all" ? "Clear filters" : "Upload Document"}
+              onAction={() => {
+                if (search || typeFilter !== "all") {
+                  setSearch("");
+                  setTypeFilter("all");
+                } else {
+                  setUploadOpen(true);
+                }
+              }}
+            />
+          ) : viewMode === "list" ? (
+            <div className="overflow-hidden rounded-2xl border border-hairline bg-surface shadow-sm">
+              <div className="hidden grid-cols-[40px_minmax(0,1.7fr)_minmax(0,0.85fr)_88px_80px_96px_44px] gap-2 border-b border-hairline bg-muted/25 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-ink-faint md:grid">
+                <span />
+                <span>Name</span>
+                <span>Folder</span>
+                <span>Type</span>
+                <span>Size</span>
+                <span>Modified</span>
+                <span />
+              </div>
+              {filtered.map((doc, i) => {
+                const kind = kindFromMime(doc.mimeType, doc.title);
+                const selected = selectedIds.includes(doc.id);
+                return (
+                  <div
+                    key={doc.id}
+                    className={cn(
+                      "grid grid-cols-[40px_minmax(0,1fr)_44px] items-center gap-2 px-4 py-3 md:grid-cols-[40px_minmax(0,1.7fr)_minmax(0,0.85fr)_88px_80px_96px_44px]",
+                      i > 0 && "border-t border-hairline",
+                      selected ? "bg-accent/55" : "hover:bg-muted/40",
+                    )}
+                  >
                     <input
                       type="checkbox"
                       checked={selected}
                       onChange={() => toggleSelected(doc.id)}
                       aria-label={`Select ${doc.title}`}
+                      className="size-4 accent-[var(--color-brand,#2863E9)]"
                     />
+                    <button
+                      type="button"
+                      className="flex min-w-0 items-center gap-3 text-left"
+                      onClick={() => setPreviewId(doc.id)}
+                    >
+                      <span
+                        className={cn(
+                          "grid size-9 shrink-0 place-items-center rounded-xl",
+                          kind === "pdf"
+                            ? "bg-rose-500/12 text-rose-600"
+                            : kind === "image"
+                              ? "bg-sky-500/12 text-sky-600"
+                              : kind === "sheet"
+                                ? "bg-emerald-500/12 text-emerald-600"
+                                : "bg-accent text-brand",
+                        )}
+                      >
+                        <TypeIcon kind={kind} />
+                      </span>
+                      <span className="min-w-0 truncate text-sm font-medium text-ink">{doc.title}</span>
+                    </button>
+                    <span className="hidden truncate text-xs text-ink-muted md:block">
+                      {doc.folderId ? folderNameById.get(doc.folderId) ?? "—" : "Unfiled"}
+                    </span>
+                    <span className="hidden md:block">
+                      <TypeBadge kind={kind} />
+                    </span>
+                    <span className="hidden text-xs tabular-nums text-ink-muted md:block">
+                      {formatBytes(doc.sizeBytes)}
+                    </span>
+                    <span className="hidden text-xs text-ink-muted md:block">
+                      {relativeTime(doc.updatedAt || doc.createdAt)}
+                    </span>
                     <RowMenu
                       onOpen={() => setPreviewId(doc.id)}
                       onRename={() => onRename(doc)}
@@ -550,24 +611,71 @@ export function DocumentsPage() {
                       onDelete={() => onDelete(doc)}
                     />
                   </div>
-                  <button
-                    type="button"
-                    className="w-full text-left"
-                    onClick={() => setPreviewId(doc.id)}
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {filtered.map((doc) => {
+                const kind = kindFromMime(doc.mimeType, doc.title);
+                const selected = selectedIds.includes(doc.id);
+                return (
+                  <div
+                    key={doc.id}
+                    className={cn(
+                      "rounded-2xl border border-hairline bg-surface p-3 shadow-sm transition-shadow hover:shadow-float",
+                      selected ? "ring-2 ring-brand/30" : "",
+                    )}
                   >
-                    <div className="mb-3 grid h-24 place-items-center rounded-lg bg-accent text-brand">
-                      <TypeIcon kind={kind} className="size-8" />
+                    <div className="mb-2 flex items-start justify-between gap-2">
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() => toggleSelected(doc.id)}
+                        aria-label={`Select ${doc.title}`}
+                      />
+                      <RowMenu
+                        onOpen={() => setPreviewId(doc.id)}
+                        onRename={() => onRename(doc)}
+                        onMove={() => onMove(doc)}
+                        onShare={() => openShare(doc.title)}
+                        onDownload={() => void downloadOne(doc)}
+                        onDelete={() => onDelete(doc)}
+                      />
                     </div>
-                    <div className="truncate text-sm font-medium text-ink">{doc.title}</div>
-                    <div className="mt-1 text-[11px] text-ink-muted">
-                      {formatBytes(doc.sizeBytes)} · {relativeTime(doc.updatedAt || doc.createdAt)}
-                    </div>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                    <button
+                      type="button"
+                      className="w-full text-left"
+                      onClick={() => setPreviewId(doc.id)}
+                    >
+                      <div
+                        className={cn(
+                          "mb-3 grid h-24 place-items-center rounded-xl",
+                          kind === "pdf"
+                            ? "bg-rose-500/10 text-rose-600"
+                            : kind === "image"
+                              ? "bg-sky-500/10 text-sky-600"
+                              : kind === "sheet"
+                                ? "bg-emerald-500/10 text-emerald-600"
+                                : "bg-accent text-brand",
+                        )}
+                      >
+                        <TypeIcon kind={kind} className="size-8" />
+                      </div>
+                      <div className="truncate text-sm font-medium text-ink">{doc.title}</div>
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <TypeBadge kind={kind} />
+                        <span className="text-[11px] text-ink-muted">
+                          {formatBytes(doc.sizeBytes)}
+                        </span>
+                      </div>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {uploadOpen && (
@@ -620,7 +728,7 @@ function CreateFolderButton({ onCreated }: { onCreated: () => void }) {
         if (!name) return;
         mutation.mutate(name);
       }}
-      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-3 text-sm font-medium text-ink hover:bg-muted/60"
+      className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-hairline bg-surface px-3.5 text-sm font-medium text-ink shadow-sm transition-colors hover:bg-muted/60"
     >
       <Plus className="size-4" strokeWidth={1.75} />
       New Folder

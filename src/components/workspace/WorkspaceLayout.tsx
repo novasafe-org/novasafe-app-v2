@@ -106,7 +106,7 @@ export function WorkspaceLayout({
             aria-label={sidebarExpandLabel}
           >
             <PanelRightOpen className="size-4" strokeWidth={1.75} />
-            Vault list
+            {sidebarExpandLabel}
           </button>
         </div>
       ) : null}
