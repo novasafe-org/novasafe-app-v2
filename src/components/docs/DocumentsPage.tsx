@@ -1,22 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   CheckCircle2,
   ChevronDown,
-  Download,
   FileSpreadsheet,
   FileText,
   Folder,
-  FolderInput,
   Grid2X2,
   Image as ImageIcon,
   LayoutList,
   Loader2,
   Lock,
   MoreHorizontal,
-  Pencil,
   Plus,
   Search,
-  Share2,
   Trash2,
   Upload,
   X,
@@ -46,6 +42,7 @@ import {
   validateDocumentFile,
 } from "@/lib/documents/upload-guards";
 import { DOCUMENTS_QUERY_KEY } from "@/lib/documents/query-keys";
+import { DocumentPreviewModal } from "@/components/docs/DocumentPreviewModal";
 import { useUI } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
@@ -260,7 +257,11 @@ export function DocumentsPage() {
     return sortDocs(rows, sort);
   }, [documents, folderId, search, typeFilter, sort, folderNameById]);
 
-  const previewDoc = documents.find((d) => d.id === previewId) ?? null;
+  const previewOpen = Boolean(previewId);
+  const previewDocuments = useMemo(() => {
+    if (previewId && !filtered.some((d) => d.id === previewId)) return documents;
+    return filtered;
+  }, [documents, filtered, previewId]);
   const currentFolderName = folderId
     ? folderNameById.get(folderId) ?? "Folder"
     : "All Documents";
@@ -293,7 +294,6 @@ export function DocumentsPage() {
     onSuccess: () => {
       invalidate();
       clearSelection();
-      setPreviewId(null);
       toast.success("Document deleted");
     },
     onError: (e) => toast.error(toActionMessage(e, "Could not delete")),
@@ -337,7 +337,27 @@ export function DocumentsPage() {
 
   const onDelete = (doc: ClientDocument) => {
     if (!window.confirm(`Delete "${doc.title}"? This removes it from your vault.`)) return;
-    deleteMutation.mutate(doc.id);
+    deleteMutation.mutate(doc.id, {
+      onSuccess: () => {
+        if (previewId === doc.id) setPreviewId(null);
+      },
+    });
+  };
+
+  const deleteFromPreview = async (doc: ClientDocument) => {
+    const idx = previewDocuments.findIndex((d) => d.id === doc.id);
+    try {
+      await deleteDocumentAction({ data: { id: doc.id } });
+    } catch (e) {
+      toast.error(toActionMessage(e, "Could not delete"));
+      throw e;
+    }
+    invalidate();
+    clearSelection();
+    toast.success("Document deleted");
+    const remaining = previewDocuments.filter((d) => d.id !== doc.id);
+    const next = remaining[Math.max(0, idx)] ?? remaining[idx - 1] ?? null;
+    setPreviewId(next?.id ?? null);
   };
 
   const bulkDelete = () => {
@@ -690,22 +710,21 @@ export function DocumentsPage() {
         />
       )}
 
-      {previewDoc && (
-        <PreviewOverlay
-          doc={previewDoc}
-          folderName={
-            previewDoc.folderId
-              ? folderNameById.get(previewDoc.folderId) ?? "—"
-              : "Unfiled"
-          }
-          onClose={() => setPreviewId(null)}
-          onRename={() => onRename(previewDoc)}
-          onMove={() => onMove(previewDoc)}
-          onShare={() => openShare(previewDoc.title)}
-          onDownload={() => void downloadOne(previewDoc)}
-          onDelete={() => onDelete(previewDoc)}
-        />
-      )}
+      <DocumentPreviewModal
+        open={previewOpen}
+        documents={previewDocuments}
+        documentId={previewId}
+        folderNameFor={(doc) =>
+          doc.folderId ? folderNameById.get(doc.folderId) ?? "—" : "Unfiled"
+        }
+        onClose={() => setPreviewId(null)}
+        onNavigate={(id) => setPreviewId(id)}
+        onRename={onRename}
+        onMove={onMove}
+        onShare={(doc) => openShare(doc.title)}
+        onDownload={(doc) => void downloadOne(doc)}
+        onDelete={deleteFromPreview}
+      />
     </div>
   );
 }
@@ -1144,185 +1163,6 @@ function UploadFlow({
   );
 }
 
-function PreviewOverlay({
-  doc,
-  folderName,
-  onClose,
-  onRename,
-  onMove,
-  onShare,
-  onDownload,
-  onDelete,
-}: {
-  doc: ClientDocument;
-  folderName: string;
-  onClose: () => void;
-  onRename: () => void;
-  onMove: () => void;
-  onShare: () => void;
-  onDownload: () => void;
-  onDelete: () => void;
-}) {
-  const [tab, setTab] = useState<"details" | "notes">("details");
-  const [objectUrl, setObjectUrl] = useState<string | null>(null);
-  const [contentType, setContentType] = useState<string>("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const kind = kindFromMime(doc.mimeType, doc.title);
-
-  useEffect(() => {
-    let revoked = false;
-    let url: string | null = null;
-    setLoading(true);
-    setError(null);
-    setObjectUrl(null);
-    void downloadDocumentAction({ data: { id: doc.id } })
-      .then((file) => {
-        if (revoked) return;
-        const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
-        const blob = new Blob([bytes], { type: file.contentType });
-        url = URL.createObjectURL(blob);
-        setObjectUrl(url);
-        setContentType(file.contentType);
-        setLoading(false);
-      })
-      .catch((e) => {
-        if (revoked) return;
-        setError(toActionMessage(e, "Could not open preview"));
-        setLoading(false);
-      });
-    return () => {
-      revoked = true;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [doc.id]);
-
-  const canPdf = kind === "pdf" || contentType.includes("pdf");
-  const canImage = kind === "image" || contentType.startsWith("image/");
-
-  return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-ink/50 p-3 sm:p-6">
-      <div className="mx-auto flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-hairline bg-surface shadow-xl">
-        <div className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-3">
-          <button type="button" onClick={onClose} className="text-xs font-medium text-brand hover:underline">
-            ← Back to Documents
-          </button>
-          <div className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{doc.title}</div>
-          <IconAction label="Share" onClick={onShare} icon={Share2} />
-          <IconAction label="Rename" onClick={onRename} icon={Pencil} />
-          <IconAction label="Move" onClick={onMove} icon={FolderInput} />
-          <IconAction label="Download" onClick={onDownload} icon={Download} />
-          <IconAction label="Delete" onClick={onDelete} icon={Trash2} danger />
-          <IconAction label="Close" onClick={onClose} icon={X} />
-        </div>
-
-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-          <div className="grid min-h-0 flex-1 place-items-center bg-muted/30 p-4">
-            {loading && <Loader2 className="size-8 animate-spin text-brand" />}
-            {error && (
-              <div className="max-w-sm text-center text-sm text-ink-muted">
-                {error}
-                <div className="mt-3">
-                  <button type="button" className="text-brand underline" onClick={onDownload}>
-                    Download instead
-                  </button>
-                </div>
-              </div>
-            )}
-            {!loading && !error && objectUrl && canPdf && (
-              <iframe title={doc.title} src={objectUrl} className="h-full min-h-[420px] w-full max-w-3xl rounded-lg bg-white" />
-            )}
-            {!loading && !error && objectUrl && canImage && (
-              <img src={objectUrl} alt={doc.title} className="max-h-full max-w-full object-contain" />
-            )}
-            {!loading && !error && objectUrl && !canPdf && !canImage && (
-              <div className="rounded-2xl border border-hairline bg-surface p-8 text-center">
-                <TypeIcon kind={kind} className="mx-auto size-10 text-brand" />
-                <div className="mt-3 text-sm font-semibold text-ink">Preview not available</div>
-                <p className="mt-1 text-xs text-ink-muted">Download to open this file type on your device.</p>
-                <button
-                  type="button"
-                  onClick={onDownload}
-                  className="mt-4 inline-flex h-9 items-center rounded-lg bg-brand px-3 text-sm font-medium text-brand-foreground"
-                >
-                  Download
-                </button>
-              </div>
-            )}
-          </div>
-
-          <aside className="w-full shrink-0 border-t border-hairline lg:w-72 lg:border-l lg:border-t-0">
-            <div className="flex border-b border-hairline">
-              {(["details", "notes"] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTab(t)}
-                  className={cn(
-                    "flex-1 py-2.5 text-xs font-semibold capitalize",
-                    tab === t ? "border-b-2 border-brand text-brand" : "text-ink-muted",
-                  )}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-            <div className="space-y-2 p-4 text-xs">
-              {tab === "details" ? (
-                <>
-                  {[
-                    ["Name", doc.title],
-                    ["Type", (doc.mimeType || kind).toString()],
-                    ["Size", formatBytes(doc.sizeBytes)],
-                    ["Folder", folderName],
-                    ["Added", doc.createdAt ? new Date(doc.createdAt).toLocaleString() : "—"],
-                    ["Modified", doc.updatedAt ? new Date(doc.updatedAt).toLocaleString() : "—"],
-                  ].map(([k, v]) => (
-                    <div key={k} className="flex justify-between gap-3">
-                      <span className="text-ink-muted">{k}</span>
-                      <span className="max-w-[58%] break-words text-right font-medium text-ink">{v}</span>
-                    </div>
-                  ))}
-                </>
-              ) : (
-                <div className="rounded-xl border border-dashed border-hairline p-4 text-center text-ink-muted">
-                  Document notes are not available in the API yet. This tab is reserved for the secure notes endpoint when it ships.
-                </div>
-              )}
-            </div>
-          </aside>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function IconAction({
-  label,
-  onClick,
-  icon: Icon,
-  danger,
-}: {
-  label: string;
-  onClick: () => void;
-  icon: typeof Download;
-  danger?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      onClick={onClick}
-      className={cn(
-        "inline-flex size-8 items-center justify-center rounded-lg hover:bg-muted",
-        danger ? "text-destructive" : "text-ink-muted",
-      )}
-    >
-      <Icon className="size-4" strokeWidth={1.75} />
-    </button>
-  );
-}
 
 /** Shared workspace query for sidebar + page. */
 export function useDocumentsWorkspaceQuery() {
