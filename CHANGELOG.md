@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.12
+
+### Changed
+
+feat(documents): Drive-style document preview modal
+
 ## v1.1.11
 
 ### Changed
