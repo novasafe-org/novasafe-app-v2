@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.13
+
+### Changed
+
+feat(documents): harden preview, vault guards, and account error recovery
+
 ## v1.1.12
 
 ### Changed
