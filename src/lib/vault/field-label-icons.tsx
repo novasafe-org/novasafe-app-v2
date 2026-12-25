@@ -76,6 +76,9 @@ export function iconForFieldLabel(label: string, custom = false): LucideIcon {
   return DEFAULT_FIELD_LABEL_ICONS[label] ?? Tag;
 }
 
+/** Indent field values so they start under the label text, not the icon. */
+export const FIELD_VALUE_INDENT = "pl-5";
+
 export function FieldLabel({ label, custom = false }: { label: string; custom?: boolean }) {
   const Icon = iconForFieldLabel(label, custom);
   return (

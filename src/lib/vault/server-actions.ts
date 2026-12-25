@@ -450,6 +450,18 @@ export const deleteVaultAttachmentAction = createServerFn({ method: "POST" })
     return { status: "ok" };
   });
 
+export const downloadVaultAttachmentAction = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => deleteAttachmentSchema.parse(input))
+  .handler(async ({ data }): Promise<{ base64: string; contentType: string; filename: string }> => {
+    const token = requireToken();
+    const file = await vaultApi.downloadAttachment(token, data.itemId, data.attachmentId);
+    return {
+      base64: Buffer.from(file.bytes).toString("base64"),
+      contentType: file.contentType,
+      filename: file.filename,
+    };
+  });
+
 export function toActionMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   if (err instanceof Error) return err.message;

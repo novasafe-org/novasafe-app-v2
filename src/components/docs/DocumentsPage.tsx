@@ -209,7 +209,7 @@ export function DocumentsPage() {
   const typeFilter = useDocumentsUi((s) => s.typeFilter);
   const sort = useDocumentsUi((s) => s.sort);
   const uploadOpen = useDocumentsUi((s) => s.uploadOpen);
-  const search = useUI((s) => s.query);
+  const search = useDocumentsUi((s) => s.search);
 
   const setSelectedIds = useDocumentsUi((s) => s.setSelectedIds);
   const toggleSelected = useDocumentsUi((s) => s.toggleSelected);
@@ -219,7 +219,7 @@ export function DocumentsPage() {
   const setTypeFilter = useDocumentsUi((s) => s.setTypeFilter);
   const setSort = useDocumentsUi((s) => s.setSort);
   const setUploadOpen = useDocumentsUi((s) => s.setUploadOpen);
-  const setQuery = useUI((s) => s.setQuery);
+  const setSearch = useDocumentsUi((s) => s.setSearch);
 
   const [renameTarget, setRenameTarget] = useState<ClientDocument | null>(null);
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
@@ -556,7 +556,7 @@ export function DocumentsPage() {
               actionLabel={search || typeFilter !== "all" ? "Clear filters" : "Upload Document"}
               onAction={() => {
                 if (search || typeFilter !== "all") {
-                  setQuery("");
+                  setSearch("");
                   setTypeFilter("all");
                 } else {
                   setUploadOpen(true);
