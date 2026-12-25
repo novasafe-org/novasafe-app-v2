@@ -258,10 +258,54 @@ export const vaultApi = {
   },
 
   deleteAttachment(token: string, itemId: string, attachmentId: string) {
-    return apiFetch<{ success: boolean }>(
-      `${PREFIX}/items/${itemId}/attachments/${attachmentId}`,
-      { method: "DELETE", token },
+    return apiFetch<{ success: boolean }>(`${PREFIX}/items/${itemId}/attachments/${attachmentId}`, {
+      method: "DELETE",
+      token,
+    });
+  },
+
+  async downloadAttachment(token: string, itemId: string, attachmentId: string) {
+    const response = await fetch(
+      vaultUrl(`${PREFIX}/items/${itemId}/attachments/${attachmentId}/download`),
+      {
+        method: "GET",
+        headers: {
+          Accept: "*/*",
+          Authorization: `Bearer ${token}`,
+          "X-Source": appConfig.surface,
+          "X-Client-Source": appConfig.surface,
+          "X-Client-Platform": "web-ssr",
+        },
+      },
     );
+    if (!response.ok) {
+      const body = await parseJson(response);
+      const errorBody =
+        body && typeof body === "object" && !Array.isArray(body)
+          ? (body as { message?: string; code?: string })
+          : null;
+      throw new ApiError(
+        errorBody?.message || `Download failed (${response.status})`,
+        response.status,
+        errorBody?.code,
+        errorBody ?? null,
+      );
+    }
+    const disposition = response.headers.get("content-disposition") || "";
+    const encoded = disposition.match(/filename="([^"]+)"/i)?.[1];
+    let filename = "attachment";
+    if (encoded) {
+      try {
+        filename = decodeURIComponent(encoded);
+      } catch {
+        filename = encoded;
+      }
+    }
+    return {
+      bytes: await response.arrayBuffer(),
+      contentType: response.headers.get("content-type") || "application/octet-stream",
+      filename,
+    };
   },
 };
 

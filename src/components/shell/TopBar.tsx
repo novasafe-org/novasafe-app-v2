@@ -1,13 +1,23 @@
-import { Bell, CircleHelp, PanelLeft, Search } from "lucide-react";
-import { Link } from "@tanstack/react-router";
+import { Bell, CircleHelp, FileText, KeyRound, PanelLeft, Plus } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
 
 import { getClientSession } from "@/lib/auth";
+import { useDocumentsUi } from "@/lib/documents-ui-store";
+import { useFeatureFlag } from "@/lib/feature-flags";
 import { useUI } from "@/lib/ui-store";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { GlobalSearch } from "./GlobalSearch";
 import { UserMenu } from "./UserMenu";
 
 export function TopBar({
   query,
   onQuery,
+  onNew,
 }: {
   query: string;
   onQuery: (v: string) => void;
@@ -16,6 +26,9 @@ export function TopBar({
   const session = getClientSession();
   const displayName = session?.user?.name?.trim() || session?.user?.email || "Account";
   const { primarySidebarMode, togglePrimarySidebar } = useUI();
+  const documentsEnabled = useFeatureFlag("documents");
+  const setUploadOpen = useDocumentsUi((s) => s.setUploadOpen);
+  const navigate = useNavigate();
 
   const sidebarCollapsed =
     primarySidebarMode === "icons" || (primarySidebarMode as string) === "hidden";
@@ -24,7 +37,7 @@ export function TopBar({
     : "Collapse navigation sidebar";
 
   return (
-    <header className="relative flex h-14 shrink-0 items-center gap-3 border-b border-hairline bg-surface px-4 md:px-6">
+    <header className="relative flex h-14 shrink-0 items-center gap-2 border-b border-hairline bg-surface px-3 sm:gap-3 sm:px-4 md:px-6">
       <button
         type="button"
         className="hidden md:grid size-9 shrink-0 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-muted/70 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"
@@ -34,23 +47,47 @@ export function TopBar({
       >
         <PanelLeft className="size-4" strokeWidth={1.75} />
       </button>
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-16 sm:px-24">
-        <label className="pointer-events-auto group flex h-9 w-full max-w-xl items-center gap-2 rounded-lg border border-hairline bg-[color:var(--canvas)] px-3 transition-colors focus-within:border-brand/30 focus-within:bg-surface">
-          <Search className="size-3.5 shrink-0 text-ink-faint" strokeWidth={1.75} aria-hidden />
-          <input
-            value={query}
-            onChange={(e) => onQuery(e.target.value)}
-            placeholder="Search anything…"
-            className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-faint"
-            aria-label="Search vault"
-          />
-          <kbd className="hidden h-5 items-center rounded border border-hairline bg-surface px-1.5 text-[10px] text-ink-faint sm:inline-flex">
-            Ctrl K
-          </kbd>
-        </label>
+
+      <div className="min-w-0 flex-1">
+        <div className="mx-auto w-full max-w-xl">
+          <GlobalSearch query={query} onQuery={onQuery} />
+        </div>
       </div>
 
-      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+      <div className="flex shrink-0 items-center gap-0.5">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="grid size-9 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-muted/70 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"
+              aria-label="Add"
+              title="Add"
+            >
+              <Plus className="size-4" strokeWidth={1.75} />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-[11.5rem] rounded-xl p-1.5">
+            <DropdownMenuItem
+              className="cursor-pointer rounded-lg px-2.5 py-2"
+              onSelect={() => onNew?.()}
+            >
+              <KeyRound className="size-3.5 text-brand" strokeWidth={1.75} />
+              Vault Item
+            </DropdownMenuItem>
+            {documentsEnabled ? (
+              <DropdownMenuItem
+                className="cursor-pointer rounded-lg px-2.5 py-2"
+                onSelect={() => {
+                  setUploadOpen(true);
+                  void navigate({ to: "/documents" });
+                }}
+              >
+                <FileText className="size-3.5 text-brand" strokeWidth={1.75} />
+                Documents
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <button
           type="button"
           className="relative grid size-9 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-muted/70 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"

@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { CustomField, CustomFieldType, PasswordHistoryEntry } from "@/lib/vault-types";
-import { FieldLabel } from "@/lib/vault/field-label-icons";
+import { FIELD_VALUE_INDENT, FieldLabel } from "@/lib/vault/field-label-icons";
 import { VaultDashedAddButton } from "@/components/vault/VaultDashedAddButton";
 import { cn } from "@/lib/utils";
 
@@ -73,7 +73,7 @@ const SectionShell = ({
       </p>
       {action}
     </div>
-    <div className="overflow-hidden rounded-xl hairline bg-surface/60">{children}</div>
+    <div className="overflow-hidden">{children}</div>
   </div>
 );
 
@@ -151,8 +151,10 @@ function CustomFieldRow({
             <FieldLabel label={field.name} custom />
           </p>
         </div>
-        <div className="mt-1 flex items-center gap-2">
-          <p className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium tracking-wide">
+        <div className="mt-0.5 flex items-center gap-2">
+          <p
+            className={`min-w-0 flex-1 truncate font-mono text-[15px] font-medium tracking-wide ${FIELD_VALUE_INDENT}`}
+          >
             {revealed ? field.value : "••••••••••••••••"}
           </p>
           <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
@@ -198,7 +200,9 @@ function CustomFieldRow({
         <p className="text-[11px] font-medium text-brand">
           <FieldLabel label={field.name} custom />
         </p>
-        <p className="mt-0.5 truncate text-[13.5px] font-medium">{field.value}</p>
+        <p className={`mt-0.5 truncate text-[15px] font-medium ${FIELD_VALUE_INDENT}`}>
+          {field.value}
+        </p>
       </div>
       <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
         {isUrl && (

@@ -59,7 +59,7 @@ import { VaultTotpRow } from "@/components/vault/VaultTotpRow";
 import { VaultAttachments } from "@/components/vault/VaultAttachments";
 import { VaultDashedAddButton } from "@/components/vault/VaultDashedAddButton";
 import { vaultCategoryFieldsFor, categoryShowsUrl } from "@/lib/vault/category-fields";
-import { FieldLabel } from "@/lib/vault/field-label-icons";
+import { FIELD_VALUE_INDENT, FieldLabel } from "@/lib/vault/field-label-icons";
 import { isLikelyTotpSecret, normalizeTotpSecret } from "@/lib/vault/totp";
 import {
   setVaultEditGuard,
@@ -70,6 +70,8 @@ import {
 const VAULT_ITEMS_QUERY_KEY = ["vault", "items"] as const;
 const VAULT_FOLDERS_QUERY_KEY = ["vault", "folders"] as const;
 const FOLDER_PREVIEW_LIMIT = 4;
+const RECENTS_LIMIT = 6;
+const ITEM_DETAIL_MAX = "max-w-[min(100%,46rem)]";
 
 function timeAgo(ts: number) {
   const s = Math.floor((Date.now() - ts) / 1000);
@@ -100,7 +102,6 @@ export function VaultPage({ filter }: VaultPageProps) {
   const deleteLocalItem = useVault((s) => s.deleteItem);
   const hydratedRef = useRef(false);
   const queryClient = useQueryClient();
-  const query = useUI((s) => s.query);
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
   const [selectGuardOpen, setSelectGuardOpen] = useState(false);
@@ -166,20 +167,10 @@ export function VaultPage({ filter }: VaultPageProps) {
   }, [items, filter]);
 
   const list = useMemo(() => {
-    const base =
-      activeFolderId == null
-        ? scopedItems
-        : scopedItems.filter((i) => i.folderId === activeFolderId);
-    if (!query.trim()) return base;
-    const q = query.toLowerCase();
-    return base.filter(
-      (i) =>
-        i.title.toLowerCase().includes(q) ||
-        i.username?.toLowerCase().includes(q) ||
-        i.domain?.toLowerCase().includes(q) ||
-        i.tags.some((t) => t.toLowerCase().includes(q)),
-    );
-  }, [scopedItems, query, activeFolderId]);
+    return activeFolderId == null
+      ? scopedItems
+      : scopedItems.filter((i) => i.folderId === activeFolderId);
+  }, [scopedItems, activeFolderId]);
 
   const folderRows = useMemo(() => {
     return (foldersQuery.data?.folders ?? []).map((folder) => ({
@@ -366,8 +357,8 @@ function VaultLoadingSkeleton() {
     >
       <div className="animate-pulse flex-1 min-w-0 min-h-0 flex flex-col">
         <div className="flex-1 min-h-0 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[min(100%,36rem)] px-4 py-8 sm:px-6 md:px-8">
-            <div className="rounded-2xl border border-hairline bg-surface px-5 py-5 sm:px-6 sm:py-6 space-y-4">
+          <div className={`mx-auto w-full ${ITEM_DETAIL_MAX} px-4 py-8 sm:px-6 md:px-8`}>
+            <div className="space-y-4">
               <div className="flex items-start gap-4">
                 <div className="size-11 rounded-full bg-muted/70 shrink-0" />
                 <div className="flex-1 min-w-0">
@@ -410,6 +401,12 @@ function VaultSidebarList({
   onSelect: (id: string) => void;
   onToggleFavorite: (item: VaultItem) => void;
 }) {
+  const recents = useMemo(() => {
+    return [...items]
+      .filter((item) => item.lastOpenedAt > 0)
+      .sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)
+      .slice(0, RECENTS_LIMIT);
+  }, [items]);
   const monthGroups = groupVaultItemsByMonth(items);
   const [foldersExpanded, setFoldersExpanded] = useState(false);
   const previewFolders = folders.slice(0, FOLDER_PREVIEW_LIMIT);
@@ -511,6 +508,27 @@ function VaultSidebarList({
         </div>
       ) : null}
 
+      {!sidebarCollapsed && recents.length > 0 ? (
+        <div className="mb-4">
+          <div className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+            Recents
+          </div>
+          <ul className="space-y-1">
+            {recents.map((it) => (
+              <li key={`recent-${it.id}`}>
+                <VaultSidebarItemButton
+                  item={it}
+                  selectedId={selectedId}
+                  sidebarCollapsed={sidebarCollapsed}
+                  onSelect={onSelect}
+                  onToggleFavorite={onToggleFavorite}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       {!sidebarCollapsed ? (
         <div className="mb-1.5 flex items-center justify-between px-2.5">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
@@ -523,7 +541,7 @@ function VaultSidebarList({
       ) : null}
 
       {items.length === 0 && (
-        <div className="text-center py-12 text-sm text-ink-muted">No items match</div>
+        <div className="text-center py-12 text-sm text-ink-muted">No items</div>
       )}
       <ul className={cn(sidebarCollapsed ? "space-y-1" : "space-y-3")}>
         {monthGroups.map((group) => (
@@ -534,78 +552,95 @@ function VaultSidebarList({
               </div>
             ) : null}
             <ul className="space-y-1">
-              {group.items.map((it) => {
-                const active = it.id === selectedId;
-                return (
-                  <li key={it.id}>
-                    <button
-                      type="button"
-                      onClick={() => onSelect(it.id)}
-                      title={it.title}
-                      aria-label={sidebarCollapsed ? it.title : undefined}
-                      className={sidebarStripRowClass({
-                        collapsed: sidebarCollapsed,
-                        active,
-                        tone: "vault",
-                      })}
-                    >
-                      {active && !sidebarCollapsed ? (
-                        <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-brand" />
-                      ) : null}
-                      <span className="relative z-[1] flex size-7 shrink-0 items-center justify-center">
-                        <ItemFavicon item={it} size={28} />
-                      </span>
-                      {!sidebarCollapsed ? (
-                        <>
-                          <span className="min-w-0 flex-1">
-                            <span className="flex items-center gap-1.5">
-                              <span className="truncate text-sm font-medium">{it.title}</span>
-                              {it.breached ? (
-                                <span
-                                  className="size-1.5 shrink-0 rounded-full bg-destructive"
-                                  title="Breach detected"
-                                />
-                              ) : null}
-                            </span>
-                            <span className="block truncate text-xs text-ink-muted">
-                              {it.username || it.domain || it.vault}
-                            </span>
-                          </span>
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onToggleFavorite(it);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                onToggleFavorite(it);
-                              }
-                            }}
-                            className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-faint hover:text-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"
-                            aria-label={it.favorite ? "Remove favourite" : "Favourite"}
-                          >
-                            <Star
-                              className={cn(
-                                "size-3.5",
-                                it.favorite ? "fill-warning text-warning" : "",
-                              )}
-                            />
-                          </span>
-                        </>
-                      ) : null}
-                    </button>
-                  </li>
-                );
-              })}
+              {group.items.map((it) => (
+                <li key={it.id}>
+                  <VaultSidebarItemButton
+                    item={it}
+                    selectedId={selectedId}
+                    sidebarCollapsed={sidebarCollapsed}
+                    onSelect={onSelect}
+                    onToggleFavorite={onToggleFavorite}
+                  />
+                </li>
+              ))}
             </ul>
           </li>
         ))}
       </ul>
     </div>
+  );
+}
+
+function VaultSidebarItemButton({
+  item,
+  selectedId,
+  sidebarCollapsed,
+  onSelect,
+  onToggleFavorite,
+}: {
+  item: VaultItem;
+  selectedId: string | null;
+  sidebarCollapsed: boolean;
+  onSelect: (id: string) => void;
+  onToggleFavorite: (item: VaultItem) => void;
+}) {
+  const active = item.id === selectedId;
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(item.id)}
+      title={item.title}
+      aria-label={sidebarCollapsed ? item.title : undefined}
+      className={sidebarStripRowClass({
+        collapsed: sidebarCollapsed,
+        active,
+        tone: "vault",
+      })}
+    >
+      {active && !sidebarCollapsed ? (
+        <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-brand" />
+      ) : null}
+      <span className="relative z-[1] flex size-7 shrink-0 items-center justify-center">
+        <ItemFavicon item={item} size={28} />
+      </span>
+      {!sidebarCollapsed ? (
+        <>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5">
+              <span className="truncate text-sm font-medium">{item.title}</span>
+              {item.breached ? (
+                <span
+                  className="size-1.5 shrink-0 rounded-full bg-destructive"
+                  title="Breach detected"
+                />
+              ) : null}
+            </span>
+            <span className="block truncate text-xs text-ink-muted">
+              {item.username || item.domain || item.vault}
+            </span>
+          </span>
+          <span
+            role="button"
+            tabIndex={0}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFavorite(item);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.stopPropagation();
+                onToggleFavorite(item);
+              }
+            }}
+            className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-faint hover:text-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"
+            aria-label={item.favorite ? "Remove favourite" : "Favourite"}
+          >
+            <Star className={cn("size-3.5", item.favorite ? "fill-warning text-warning" : "")} />
+          </span>
+        </>
+      ) : null}
+    </button>
   );
 }
 
@@ -1045,7 +1080,7 @@ function Inspector({
       </div>
 
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto no-scrollbar">
-        <div className="mx-auto w-full max-w-[min(100%,36rem)] px-4 py-6 sm:px-6 md:px-8">
+        <div className={`mx-auto w-full ${ITEM_DETAIL_MAX} px-4 py-6 sm:px-6 md:px-8`}>
           {editing && draft ? (
             <div className="space-y-4">
               <Row label="Item name *">
@@ -1192,7 +1227,7 @@ function Inspector({
               <VaultAttachments itemId={item.id} editable />
             </div>
           ) : (
-            <div className="space-y-1 rounded-2xl border border-hairline bg-surface px-5 py-3 shadow-[var(--shadow-float)] sm:px-6">
+            <div className="space-y-0">
               {(() => {
                 const categoryFields = vaultCategoryFieldsFor(item.type);
                 const primary = categoryFields[0];
@@ -1284,7 +1319,7 @@ function Inspector({
               {item.password !== undefined &&
               !canUsePasswordHistory &&
               item.history.some((entry) => !entry.active) ? (
-                <div className="rounded-xl hairline bg-surface/60 px-3 py-3 text-xs text-ink-muted">
+                <div className="rounded-xl px-0 py-3 text-xs text-ink-muted">
                   Password history is a Pro feature.{" "}
                   <Link to="/account/billing" className="text-brand font-medium hover:underline">
                     Upgrade to Pro
@@ -1360,23 +1395,30 @@ function ViewField({
 
   return (
     <div
-      className="py-1.5"
+      className={cn("pt-3.5", compact && "pt-2.5")}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
-      <div className="mb-1 text-xs font-medium text-brand">
+      <div className="text-[11px] font-medium text-brand">
         <FieldLabel label={label} />
       </div>
       <button
         type="button"
         onClick={handleCopy}
         className={cn(
-          "group relative flex w-full items-center gap-2 rounded-xl py-2 text-left transition-colors",
+          "group relative mt-0.5 flex w-full items-center gap-2 rounded-lg py-0.5 text-left transition-colors",
           hover && "bg-muted/45",
           mutedEmpty && !value.trim() && "text-ink-faint",
         )}
       >
-        <span className={cn("min-w-0 flex-1 truncate text-sm", mono && "mono", secret && "mono")}>
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate text-[15px] font-medium",
+            FIELD_VALUE_INDENT,
+            mono && "mono",
+            secret && "mono",
+          )}
+        >
           {display}
         </span>
         <span
@@ -1400,13 +1442,13 @@ function ViewField({
                   onToggleReveal();
                 }
               }}
-              className="grid size-8 place-items-center rounded-lg hover:bg-surface/80"
+              className="grid size-7 place-items-center rounded-lg hover:bg-muted/70"
               aria-label={revealed ? "Hide value" : "Reveal value"}
             >
               {revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
             </span>
           )}
-          <span className="grid size-8 place-items-center rounded-lg hover:bg-surface/80">
+          <span className="grid size-7 place-items-center rounded-lg hover:bg-muted/70">
             <Copy className="size-3.5" />
           </span>
         </span>
@@ -1437,7 +1479,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl hairline bg-surface/60 p-4">
+    <div>
       <div className="text-xs font-semibold uppercase tracking-wider text-ink-faint mb-3">
         {title}
       </div>
