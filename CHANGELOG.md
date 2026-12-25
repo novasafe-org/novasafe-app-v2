@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.16
+
+### Changed
+
+fix(vault): polish item details, recents, search, and add menu
+
 ## v1.1.15
 
 ### Changed
