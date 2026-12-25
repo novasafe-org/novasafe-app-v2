@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { SIDEBAR_ICON_STRIP_WIDTH } from "@/lib/sidebar-layout";
+import type { ShareResourceRef } from "@/lib/sharing/types";
 
 export type NewItemTypeHint = "password" | "card" | "note" | null;
 
@@ -15,8 +16,15 @@ interface UIState {
   newItemType: NewItemTypeHint;
   setNewItemType: (v: NewItemTypeHint) => void;
   shareOpen: boolean;
-  shareTarget: string | null;
-  openShare: (title: string) => void;
+  shareTargets: ShareResourceRef[];
+  shareEditId: string | null;
+  shareEditIds: string[];
+  openShare: (target?: string | ShareResourceRef | ShareResourceRef[]) => void;
+  openShareEdit: (input: {
+    shareId: string;
+    shareIds?: string[];
+    resource: ShareResourceRef;
+  }) => void;
   closeShare: () => void;
 
   primarySidebarMode: PrimarySidebarMode;
@@ -50,9 +58,31 @@ export const useUI = create<UIState>()(
       newItemType: null,
       setNewItemType: (v) => set({ newItemType: v }),
       shareOpen: false,
-      shareTarget: null,
-      openShare: (title) => set({ shareOpen: true, shareTarget: title }),
-      closeShare: () => set({ shareOpen: false, shareTarget: null }),
+      shareTargets: [],
+      shareEditId: null,
+      shareEditIds: [],
+      openShare: (target) =>
+        set({
+          shareOpen: true,
+          shareEditId: null,
+          shareEditIds: [],
+          shareTargets: !target
+            ? []
+            : typeof target === "string"
+              ? [{ id: "", title: target, resourceType: "vault_item" }]
+              : Array.isArray(target)
+                ? target
+                : [target],
+        }),
+      openShareEdit: ({ shareId, shareIds, resource }) =>
+        set({
+          shareOpen: true,
+          shareEditId: shareId,
+          shareEditIds: shareIds?.length ? shareIds : [shareId],
+          shareTargets: [resource],
+        }),
+      closeShare: () =>
+        set({ shareOpen: false, shareTargets: [], shareEditId: null, shareEditIds: [] }),
 
       primarySidebarMode: "icons",
       setPrimarySidebarMode: (mode) => set({ primarySidebarMode: mode }),

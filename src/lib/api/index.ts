@@ -45,3 +45,6 @@ export type {
   DocumentFolderRecord,
   NasAuthInfo,
 } from "./endpoints/documents";
+
+export { shareApi } from "./endpoints/share";
+export type { ShareApi } from "./endpoints/share";
