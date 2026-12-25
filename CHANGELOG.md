@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.15
+
+### Changed
+
+fix(vault): match edit item layout to mobile and hide empty sections
+
 ## v1.1.14
 
 ### Changed
