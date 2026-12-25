@@ -24,7 +24,7 @@ export function TopBar({
     : "Collapse navigation sidebar";
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-hairline bg-surface px-4 md:px-6">
+    <header className="relative flex h-14 shrink-0 items-center gap-3 border-b border-hairline bg-surface px-4 md:px-6">
       <button
         type="button"
         className="hidden md:grid size-9 shrink-0 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-muted/70 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"
@@ -34,8 +34,8 @@ export function TopBar({
       >
         <PanelLeft className="size-4" strokeWidth={1.75} />
       </button>
-      <div className="min-w-0 flex-1 max-w-xl">
-        <label className="group flex h-9 items-center gap-2 rounded-lg border border-hairline bg-[color:var(--canvas)] px-3 transition-colors focus-within:border-brand/30 focus-within:bg-surface">
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-16 sm:px-24">
+        <label className="pointer-events-auto group flex h-9 w-full max-w-xl items-center gap-2 rounded-lg border border-hairline bg-[color:var(--canvas)] px-3 transition-colors focus-within:border-brand/30 focus-within:bg-surface">
           <Search className="size-3.5 shrink-0 text-ink-faint" strokeWidth={1.75} aria-hidden />
           <input
             value={query}
