@@ -24,7 +24,7 @@ export function VaultTotpRow({ secret }: { secret: string }) {
 
   return (
     <div
-      className="group pt-3.5"
+      className="group py-2.5"
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >

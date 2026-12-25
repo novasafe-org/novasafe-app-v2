@@ -59,6 +59,10 @@ export interface VaultItem {
   updatedAt: number;
   lastOpenedAt: number;
   history: PasswordHistoryEntry[];
+  /** True when password_versions were loaded from item detail. */
+  historyReady?: boolean;
+  attachmentCount?: number;
+  fieldCount?: number;
   otpSecret?: string;
   appPackage?: string;
   breached?: boolean;

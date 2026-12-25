@@ -58,26 +58,30 @@ const SectionShell = ({
   label,
   icon,
   action,
+  hideHeader = false,
   children,
 }: {
   label: string;
   icon?: React.ReactNode;
   action?: React.ReactNode;
+  hideHeader?: boolean;
   children: React.ReactNode;
 }) => (
   <div>
-    <div className="mb-1.5 flex items-center justify-between px-0.5">
-      <p className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-faint">
-        {icon}
-        <FieldLabel label={label} />
-      </p>
-      {action}
-    </div>
+    {hideHeader ? null : (
+      <div className="mb-1.5 flex items-center justify-between px-0.5">
+        <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+          {icon}
+          <FieldLabel label={label} />
+        </p>
+        {action}
+      </div>
+    )}
     <div className="overflow-hidden">{children}</div>
   </div>
 );
 
-const Divider = () => <div className="mx-3 h-px bg-hairline" />;
+const Divider = () => <div className="h-px w-full bg-hairline" />;
 
 const StatusBadge = ({ active }: { active: boolean }) => (
   <span
@@ -94,16 +98,19 @@ export function CustomFieldsSection({
   fields,
   onAddField,
   onDeleteField,
+  hideHeader = false,
 }: {
   fields: CustomField[];
   onAddField?: () => void;
   onDeleteField?: (fieldId: string) => void;
+  hideHeader?: boolean;
 }) {
   if (fields.length === 0 && !onAddField) return null;
 
   return (
     <SectionShell
       label="Custom Fields"
+      hideHeader={hideHeader}
       action={
         onAddField ? (
           <button

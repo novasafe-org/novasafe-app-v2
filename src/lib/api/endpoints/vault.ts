@@ -80,6 +80,10 @@ export interface CoreVaultItem {
   lastAccessedAt?: string | Date | null;
   password_versions?: CorePasswordVersion[];
   custom_fields?: CoreCustomField[];
+  attachment_count?: number;
+  field_count?: number;
+  attachmentCount?: number;
+  fieldCount?: number;
   cardNumber?: string;
   cardHolder?: string;
   cardExpiry?: string;

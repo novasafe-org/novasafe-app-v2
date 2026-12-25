@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { Download, Loader2, Paperclip, Trash2 } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import type { VaultItemAttachment } from "@/lib/api";
 import { blobFromBase64 } from "@/lib/documents/preview-bytes";
 import { formatBytes, kindFromMime } from "@/lib/documents/upload-guards";
+import { vaultAttachmentsQueryKey } from "@/lib/vault/query-keys";
 import {
   deleteVaultAttachmentAction,
   downloadVaultAttachmentAction,
@@ -45,29 +47,35 @@ function openBlob(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export function VaultAttachments({ itemId, editable }: { itemId: string; editable: boolean }) {
-  const [attachments, setAttachments] = useState<VaultItemAttachment[]>([]);
-  const [loading, setLoading] = useState(true);
+export function VaultAttachments({
+  itemId,
+  editable,
+  showHeader = true,
+}: {
+  itemId: string;
+  editable: boolean;
+  showHeader?: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const attachmentsQuery = useQuery({
+    queryKey: vaultAttachmentsQueryKey(itemId),
+    queryFn: () => listVaultAttachmentsAction({ data: { itemId } }),
+    staleTime: 60_000,
+  });
+  const attachments = attachmentsQuery.data?.attachments ?? [];
+  const loading = attachmentsQuery.isLoading && !attachmentsQuery.data;
+
+  useEffect(() => {
+    if (!attachmentsQuery.error) return;
+    toast.error(toActionMessage(attachmentsQuery.error));
+  }, [attachmentsQuery.error]);
   const [uploading, setUploading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<VaultItemAttachment | null>(null);
 
   const reload = async () => {
-    setLoading(true);
-    try {
-      const result = await listVaultAttachmentsAction({ data: { itemId } });
-      setAttachments(result.attachments);
-    } catch (err) {
-      toast.error(toActionMessage(err));
-    } finally {
-      setLoading(false);
-    }
+    await queryClient.invalidateQueries({ queryKey: vaultAttachmentsQueryKey(itemId) });
   };
-
-  useEffect(() => {
-    void reload();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itemId]);
 
   const fetchFile = async (file: VaultItemAttachment) => {
     const result = await downloadVaultAttachmentAction({
@@ -143,11 +151,16 @@ export function VaultAttachments({ itemId, editable }: { itemId: string; editabl
     <div className="space-y-2.5">
       {(editable ? attachments.length > 0 || loading : true) && (
         <>
-          <div className="px-1 text-[13px] font-bold text-ink">
-            <FieldLabel label="Attachments" />
-          </div>
+          {showHeader ? (
+            <div className="px-1 text-[13px] font-bold text-ink">
+              <FieldLabel label="Attachments" />
+            </div>
+          ) : null}
           {loading ? (
-            <p className="text-xs text-ink-muted">Loading attachments…</p>
+            <div className="space-y-2" aria-hidden>
+              <div className="h-[52px] animate-pulse rounded-[13px] bg-muted/70" />
+              <div className="h-[52px] animate-pulse rounded-[13px] bg-muted/60" />
+            </div>
           ) : (
             <ul className="space-y-2">
               {attachments.map((file) => {
