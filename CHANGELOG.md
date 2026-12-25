@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.14
+
+### Changed
+
+fix(ui): full-width shell, centered search, and vault detail polish
+
 ## v1.1.13
 
 ### Changed
