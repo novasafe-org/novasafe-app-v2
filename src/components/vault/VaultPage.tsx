@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Star,
   Copy,
@@ -40,8 +40,10 @@ import {
   deletePasswordVersionAction,
   deleteCustomFieldAction,
   syncCustomFieldsAction,
+  listVaultAttachmentsAction,
   toActionMessage,
 } from "@/lib/vault/server-actions";
+import { vaultAttachmentsQueryKey, vaultItemDetailQueryKey } from "@/lib/vault/query-keys";
 import {
   CustomFieldsEditor,
   CustomFieldsSection,
@@ -88,6 +90,21 @@ const copy = (v: string | undefined, label: string) => {
   if (!v) return;
   navigator.clipboard.writeText(v).then(() => toast.success(`${label} copied`));
 };
+
+function mergeListedVaultItem(listed: VaultItem, previous?: VaultItem): VaultItem {
+  if (!previous) return listed;
+  return {
+    ...listed,
+    history: listed.historyReady ? listed.history : previous.history,
+    historyReady: Boolean(listed.historyReady || previous.historyReady),
+    password: listed.password || previous.password,
+    otpSecret: listed.otpSecret ?? previous.otpSecret,
+    customFields: listed.customFields.length > 0 ? listed.customFields : previous.customFields,
+    attachmentCount: listed.attachmentCount ?? previous.attachmentCount,
+    fieldCount: listed.fieldCount ?? previous.fieldCount,
+    vault: previous.vault || listed.vault,
+  };
+}
 
 export type VaultPageProps = {
   filter?: (it: VaultItem) => boolean;
@@ -149,8 +166,53 @@ export function VaultPage({ filter }: VaultPageProps) {
     if (!hydratedRef.current) hydratedRef.current = true;
     const folders = foldersQuery.data?.folders ?? [];
     const fromApi = applyFolderLabels(itemsQuery.data.items, folders);
-    replaceItems(fromApi);
+    const previous = new Map(useVault.getState().items.map((entry) => [entry.id, entry]));
+    replaceItems(fromApi.map((item) => mergeListedVaultItem(item, previous.get(item.id))));
   }, [itemsQuery.data, foldersQuery.data, replaceItems]);
+
+  useEffect(() => {
+    const listed = itemsQuery.data?.items ?? [];
+    if (listed.length === 0) return;
+    let cancelled = false;
+    const queue = listed.map((item) => item.id);
+    const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+      while (!cancelled && queue.length > 0) {
+        const itemId = queue.shift();
+        if (!itemId) return;
+        try {
+          await Promise.all([
+            queryClient.prefetchQuery({
+              queryKey: vaultItemDetailQueryKey(itemId),
+              queryFn: () => getVaultItemAction({ data: { id: itemId, revealSensitive: true } }),
+              staleTime: 60_000,
+            }),
+            queryClient.prefetchQuery({
+              queryKey: vaultAttachmentsQueryKey(itemId),
+              queryFn: () => listVaultAttachmentsAction({ data: { itemId } }),
+              staleTime: 60_000,
+            }),
+          ]);
+          const detail = queryClient.getQueryData<{ item: VaultItem }>(
+            vaultItemDetailQueryKey(itemId),
+          );
+          if (!cancelled && detail?.item) {
+            const current = useVault.getState().items.find((entry) => entry.id === itemId);
+            upsertItem({
+              ...detail.item,
+              lastOpenedAt: current?.lastOpenedAt ?? detail.item.lastOpenedAt,
+              vault: current?.vault ?? detail.item.vault,
+            });
+          }
+        } catch {
+          // Keep list data if a single item prefetch fails.
+        }
+      }
+    });
+    void Promise.all(workers);
+    return () => {
+      cancelled = true;
+    };
+  }, [itemsQuery.data, queryClient, upsertItem]);
 
   useEffect(() => {
     if (!itemsQuery.error) return;
@@ -808,26 +870,31 @@ function Inspector({
     setVaultEditGuard({ dirty: false, saving: false });
   }, [item.id]);
 
+  const detailQuery = useQuery({
+    queryKey: vaultItemDetailQueryKey(item.id),
+    queryFn: () => getVaultItemAction({ data: { id: item.id, revealSensitive: true } }),
+    staleTime: 60_000,
+  });
+  const attachmentsQuery = useQuery({
+    queryKey: vaultAttachmentsQueryKey(item.id),
+    queryFn: () => listVaultAttachmentsAction({ data: { itemId: item.id } }),
+    staleTime: 60_000,
+  });
+
   useEffect(() => {
-    let cancelled = false;
-    setLoadingDetails(true);
-    getVaultItemAction({ data: { id: item.id, revealSensitive: true } })
-      .then((result) => {
-        if (!cancelled) {
-          const pinnedLastOpened = displayLastOpenedRef.current;
-          onUpsertRef.current({ ...result.item, lastOpenedAt: pinnedLastOpened });
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) console.error("[Inspector] failed loading item details", err);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingDetails(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [item.id]);
+    setLoadingDetails(!item.historyReady && detailQuery.isFetching);
+  }, [item.historyReady, detailQuery.isFetching]);
+
+  useEffect(() => {
+    if (!detailQuery.data?.item) return;
+    const pinnedLastOpened = displayLastOpenedRef.current;
+    onUpsertRef.current({ ...detailQuery.data.item, lastOpenedAt: pinnedLastOpened });
+  }, [detailQuery.data, item.id]);
+
+  useEffect(() => {
+    if (!detailQuery.error) return;
+    console.error("[Inspector] failed loading item details", detailQuery.error);
+  }, [detailQuery.error]);
 
   useEffect(() => {
     if (editing) {
@@ -1227,120 +1294,139 @@ function Inspector({
               <VaultAttachments itemId={item.id} editable />
             </div>
           ) : (
-            <div className="space-y-0">
-              {(() => {
-                const categoryFields = vaultCategoryFieldsFor(item.type);
-                const primary = categoryFields[0];
-                const secondary = categoryFields[1];
-                return (
-                  <>
+            <div className="space-y-7">
+              <DetailSection title="Basic Details">
+                <FieldStack>
+                  {(() => {
+                    const categoryFields = vaultCategoryFieldsFor(item.type);
+                    const primary = categoryFields[0];
+                    const secondary = categoryFields[1];
+                    return (
+                      <>
+                        <ViewField
+                          label={primary?.label ?? "Username / Email"}
+                          value={item.username ?? ""}
+                          secret={Boolean(primary?.obscure)}
+                        />
+                        <ViewField
+                          label={secondary?.label ?? "Password"}
+                          value={item.password ?? ""}
+                          secret={secondary?.obscure !== false}
+                          revealed={revealPassword}
+                          onToggleReveal={() => setRevealPassword((v) => !v)}
+                        />
+                      </>
+                    );
+                  })()}
+                  {item.url ? (
                     <ViewField
-                      label={primary?.label ?? "Username / Email"}
-                      value={item.username ?? ""}
-                      secret={Boolean(primary?.obscure)}
+                      label="Website"
+                      value={item.url.replace(/^https?:\/\//, "")}
+                      onCopy={() => copy(item.url, "Website")}
                     />
-                    <ViewField
-                      label={secondary?.label ?? "Password"}
-                      value={item.password ?? ""}
-                      secret={secondary?.obscure !== false}
-                      revealed={revealPassword}
-                      onToggleReveal={() => setRevealPassword((v) => !v)}
-                    />
-                  </>
-                );
-              })()}
-
-              {item.url ? (
-                <ViewField
-                  label="Website"
-                  value={item.url.replace(/^https?:\/\//, "")}
-                  onCopy={() => copy(item.url, "Website")}
-                />
-              ) : null}
-
-              {item.type === "card" && (
-                <>
-                  {item.cardNumber ? (
+                  ) : null}
+                  {item.type === "card" && item.cardNumber ? (
                     <ViewField label="Card number" value={item.cardNumber} secret mono />
                   ) : null}
-                  <div className="grid grid-cols-3 gap-3">
-                    {item.cardHolder ? (
-                      <ViewField label="Holder" value={item.cardHolder} compact />
-                    ) : null}
-                    {item.cardExpiry ? (
-                      <ViewField label="Expiry" value={item.cardExpiry} compact mono />
-                    ) : null}
-                    {item.cardCvv ? (
-                      <ViewField label="CVV" value={item.cardCvv} secret compact mono />
-                    ) : null}
-                  </div>
-                </>
-              )}
-
-              {item.identity && (
-                <div className="grid grid-cols-2 gap-3">
-                  <ViewField label="Full name" value={item.identity.fullName} compact />
-                  <ViewField label="Number" value={item.identity.number} compact mono />
-                  <ViewField label="Country" value={item.identity.country} compact />
-                  {item.identity.expiry ? (
-                    <ViewField label="Expiry" value={item.identity.expiry} compact />
+                  {item.type === "card" && (item.cardHolder || item.cardExpiry || item.cardCvv) ? (
+                    <div className="grid grid-cols-3 gap-3 py-2.5">
+                      {item.cardHolder ? (
+                        <ViewField label="Holder" value={item.cardHolder} compact />
+                      ) : null}
+                      {item.cardExpiry ? (
+                        <ViewField label="Expiry" value={item.cardExpiry} compact mono />
+                      ) : null}
+                      {item.cardCvv ? (
+                        <ViewField label="CVV" value={item.cardCvv} secret compact mono />
+                      ) : null}
+                    </div>
                   ) : null}
-                </div>
-              )}
-
-              {item.appPackage ? <ViewField label="Linked app" value={item.appPackage} /> : null}
-
-              {item.otpSecret ? <VaultTotpRow secret={item.otpSecret} /> : null}
+                  {item.identity ? (
+                    <div className="grid grid-cols-2 gap-3 py-2.5">
+                      <ViewField label="Full name" value={item.identity.fullName} compact />
+                      <ViewField label="Number" value={item.identity.number} compact mono />
+                      <ViewField label="Country" value={item.identity.country} compact />
+                      {item.identity.expiry ? (
+                        <ViewField label="Expiry" value={item.identity.expiry} compact />
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {item.appPackage ? (
+                    <ViewField label="Linked app" value={item.appPackage} />
+                  ) : null}
+                  {item.otpSecret ? <VaultTotpRow secret={item.otpSecret} /> : null}
+                  {item.notes?.trim() ? <ViewField label="Notes" value={item.notes} /> : null}
+                </FieldStack>
+              </DetailSection>
 
               {item.customFields.length > 0 ? (
-                <div className="pt-2">
+                <DetailSection title="Custom Fields">
                   <CustomFieldsSection
                     fields={item.customFields}
                     onDeleteField={handleDeleteCustomField}
+                    hideHeader
                   />
-                </div>
+                </DetailSection>
+              ) : loadingDetails && (item.fieldCount ?? 0) > 0 ? (
+                <DetailSection title="Custom Fields">
+                  <FieldSkeleton />
+                  <FieldDivider />
+                  <FieldSkeleton />
+                </DetailSection>
               ) : null}
 
-              <div className="pt-2">
-                <VaultAttachments itemId={item.id} editable={false} />
-              </div>
-
-              {item.notes?.trim() ? <ViewField label="Notes" value={item.notes} /> : null}
+              {(() => {
+                const cached = attachmentsQuery.data?.attachments;
+                const knownEmpty =
+                  (cached && cached.length === 0) ||
+                  (!cached && item.attachmentCount === 0) ||
+                  attachmentsQuery.isError;
+                if (knownEmpty) return null;
+                return (
+                  <DetailSection title="Attachments">
+                    {attachmentsQuery.isLoading && !cached ? (
+                      <AttachmentsSkeleton />
+                    ) : (
+                      <VaultAttachments itemId={item.id} editable={false} showHeader={false} />
+                    )}
+                  </DetailSection>
+                );
+              })()}
 
               {item.password !== undefined && canUsePasswordHistory ? (
-                <div className="pt-2">
+                item.history.some((entry) => !entry.active) ? (
                   <PasswordHistorySection
                     entries={item.history}
                     onDeleteEntry={handleDeletePasswordVersion}
                   />
-                </div>
+                ) : !item.historyReady ? (
+                  <DetailSection title="Password History">
+                    <div className="h-[72px] animate-pulse rounded-[17px] bg-muted/70" />
+                  </DetailSection>
+                ) : null
               ) : null}
 
               {item.password !== undefined &&
               !canUsePasswordHistory &&
               item.history.some((entry) => !entry.active) ? (
-                <div className="rounded-xl px-0 py-3 text-xs text-ink-muted">
+                <div className="text-xs text-ink-muted">
                   Password history is a Pro feature.{" "}
                   <Link to="/account/billing" className="text-brand font-medium hover:underline">
                     Upgrade to Pro
                   </Link>
                 </div>
+              ) : !canUsePasswordHistory && item.password !== undefined && !item.historyReady ? (
+                <div className="h-4 w-56 animate-pulse rounded bg-muted/60" />
               ) : null}
 
-              {loadingDetails && item.history.length === 0 && item.customFields.length === 0 && (
-                <p className="text-xs text-ink-muted">Loading secure fields…</p>
-              )}
-
-              <div className="pt-3">
-                <Section title="Metadata">
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    <Meta k="Created" v={formatVaultDate(item.createdAt)} />
-                    <Meta k="Modified" v={formatVaultDate(item.updatedAt)} />
-                    <Meta k="Last opened" v={formatRelativeAgo(displayLastOpenedAt)} />
-                    <Meta k="Vault" v={item.vault} />
-                  </div>
-                </Section>
-              </div>
+              <DetailSection title="Metadata">
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <Meta k="Created" v={formatVaultDate(item.createdAt)} />
+                  <Meta k="Modified" v={formatVaultDate(item.updatedAt)} />
+                  <Meta k="Last opened" v={formatRelativeAgo(displayLastOpenedAt)} />
+                  <Meta k="Vault" v={item.vault} />
+                </div>
+              </DetailSection>
             </div>
           )}
         </div>
@@ -1358,6 +1444,71 @@ function Inspector({
       />
 
       <style>{`.field{height:42px;padding:0 13px;border-radius:13px;border:1px solid var(--hairline);background:var(--surface);font-size:13px;font-weight:500;width:100%;outline:none}textarea.field{height:auto;min-height:84px}.field:focus{box-shadow:0 0 0 3px color-mix(in oklab, var(--brand) 22%, transparent);border-color:transparent}`}</style>
+    </div>
+  );
+}
+
+function DetailSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function FieldDivider() {
+  return <div className="h-px w-full bg-hairline" aria-hidden />;
+}
+
+function FieldStack({ children }: { children: ReactNode }) {
+  const items = flattenNodes(children);
+  return (
+    <div>
+      {items.map((child, index) => (
+        <div key={index}>
+          {child}
+          {index < items.length - 1 ? <FieldDivider /> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function flattenNodes(children: ReactNode): ReactNode[] {
+  const items: ReactNode[] = [];
+  const visit = (node: ReactNode) => {
+    if (node == null || node === false || node === true) return;
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    if (typeof node === "object" && "type" in node && node.type === Fragment) {
+      visit((node.props as { children?: ReactNode }).children);
+      return;
+    }
+    items.push(node);
+  };
+  visit(children);
+  return items;
+}
+
+function FieldSkeleton() {
+  return (
+    <div className="space-y-1.5 py-2.5" aria-hidden>
+      <div className="h-3 w-24 animate-pulse rounded bg-muted/70" />
+      <div className="ml-5 h-4 w-2/3 animate-pulse rounded bg-muted/60" />
+    </div>
+  );
+}
+
+function AttachmentsSkeleton() {
+  return (
+    <div className="space-y-2" aria-hidden>
+      <div className="h-[52px] animate-pulse rounded-[13px] bg-muted/70" />
+      <div className="h-[52px] animate-pulse rounded-[13px] bg-muted/60" />
     </div>
   );
 }
@@ -1395,7 +1546,7 @@ function ViewField({
 
   return (
     <div
-      className={cn("pt-3.5", compact && "pt-2.5")}
+      className={cn("py-2.5", compact && "py-2")}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >

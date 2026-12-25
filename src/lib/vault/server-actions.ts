@@ -94,6 +94,21 @@ export function mapCoreItem(item: CoreVaultItem): VaultItem {
     updatedAt: toTs(item.updatedAt),
     lastOpenedAt: toOptionalTimestamp(item.lastAccessedAt),
     history: mapCorePasswordVersions(item.password_versions),
+    historyReady: Array.isArray(item.password_versions),
+    attachmentCount:
+      typeof item.attachment_count === "number"
+        ? item.attachment_count
+        : typeof item.attachmentCount === "number"
+          ? item.attachmentCount
+          : undefined,
+    fieldCount:
+      typeof item.field_count === "number"
+        ? item.field_count
+        : typeof item.fieldCount === "number"
+          ? item.fieldCount
+          : Array.isArray(item.custom_fields)
+            ? item.custom_fields.length
+            : undefined,
     customFields: Array.isArray(item.custom_fields)
       ? item.custom_fields.map(mapCoreCustomField)
       : [],
