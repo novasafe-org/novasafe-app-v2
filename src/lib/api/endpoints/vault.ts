@@ -1,6 +1,23 @@
-import { apiFetch } from "../http";
+import { appConfig } from "@/config";
+import { apiFetch, ApiError } from "../http";
 
 const PREFIX = "/api/v1/vault";
+
+function vaultUrl(path: string): string {
+  const cleanBase = appConfig.urls.api.replace(/\/+$/, "");
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  return `${cleanBase}${cleanPath}`;
+}
+
+async function parseJson(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
 
 export interface VaultListEnvelope<T> {
   success: boolean;
@@ -68,6 +85,18 @@ export interface CoreVaultItem {
   cardExpiry?: string;
   cardCvv?: string;
   breached?: boolean;
+  mfaSecret?: string | null;
+  appPackage?: string | null;
+}
+
+export interface VaultItemAttachment {
+  id: string;
+  itemId: string;
+  title: string;
+  mimeType: string | null;
+  sizeBytes: number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface CustomFieldPayload {
@@ -183,6 +212,55 @@ export const vaultApi = {
         method: "DELETE",
         token,
       },
+    );
+  },
+
+  listAttachments(token: string, itemId: string) {
+    return apiFetch<{ success: boolean; data: VaultItemAttachment[] }>(
+      `${PREFIX}/items/${itemId}/attachments`,
+      { method: "GET", token },
+    );
+  },
+
+  async uploadAttachment(
+    token: string,
+    itemId: string,
+    args: { file: Blob; filename: string; mimeType: string },
+  ) {
+    const form = new FormData();
+    form.append("file", args.file, args.filename);
+    form.append("mimeType", args.mimeType);
+    const response = await fetch(vaultUrl(`${PREFIX}/items/${itemId}/attachments/upload`), {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+        "X-Source": appConfig.surface,
+        "X-Client-Source": appConfig.surface,
+        "X-Client-Platform": "web-ssr",
+      },
+      body: form,
+    });
+    const body = await parseJson(response);
+    if (!response.ok) {
+      const errorBody =
+        body && typeof body === "object" && !Array.isArray(body)
+          ? (body as { message?: string; code?: string })
+          : null;
+      throw new ApiError(
+        errorBody?.message || `Upload failed (${response.status})`,
+        response.status,
+        errorBody?.code,
+        errorBody ?? null,
+      );
+    }
+    return body as { success: boolean; data: VaultItemAttachment };
+  },
+
+  deleteAttachment(token: string, itemId: string, attachmentId: string) {
+    return apiFetch<{ success: boolean }>(
+      `${PREFIX}/items/${itemId}/attachments/${attachmentId}`,
+      { method: "DELETE", token },
     );
   },
 };

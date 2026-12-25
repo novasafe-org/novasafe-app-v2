@@ -1,33 +1,29 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   ChevronDown,
   FileSpreadsheet,
   FileText,
-  Folder,
   Grid2X2,
   Image as ImageIcon,
   LayoutList,
   Loader2,
-  Lock,
   MoreHorizontal,
   Plus,
-  Search,
-  Trash2,
   Upload,
   X,
   CloudUpload,
   AlertCircle,
 } from "lucide-react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { useDocumentsUi, type DocSort, type DocTypeFilter } from "@/lib/documents-ui-store";
 import {
   createDocumentFolderAction,
   deleteDocumentAction,
-  downloadDocumentAction,
   listDocumentsWorkspaceAction,
+  type DocumentsListResult,
   moveDocumentAction,
   renameDocumentAction,
   toActionMessage,
@@ -42,7 +38,17 @@ import {
   validateDocumentFile,
 } from "@/lib/documents/upload-guards";
 import { DOCUMENTS_QUERY_KEY } from "@/lib/documents/query-keys";
+import { fetchDocumentContent } from "@/lib/documents/fetch-document-content";
+import { previewFailureKind } from "@/lib/documents/preview-core";
+import { buildLoginRedirectFor } from "@/config";
+
 import { DocumentPreviewModal } from "@/components/docs/DocumentPreviewModal";
+import { DocumentRowActions, type DocumentActionId } from "@/components/docs/DocumentRowActions";
+import { FolderPickerDialog } from "@/components/docs/FolderPickerDialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { IndeterminateCheckbox } from "@/components/ui/indeterminate-checkbox";
+import { NameDialog } from "@/components/ui/name-dialog";
+import { useFirstVisitSkeleton } from "@/hooks/use-first-visit-skeleton";
 import { useUI } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
@@ -71,7 +77,8 @@ function TypeIcon({
   className?: string;
 }) {
   if (kind === "image") return <ImageIcon className={className ?? "size-4"} strokeWidth={1.75} />;
-  if (kind === "sheet") return <FileSpreadsheet className={className ?? "size-4"} strokeWidth={1.75} />;
+  if (kind === "sheet")
+    return <FileSpreadsheet className={className ?? "size-4"} strokeWidth={1.75} />;
   return <FileText className={className ?? "size-4"} strokeWidth={1.75} />;
 }
 
@@ -113,37 +120,6 @@ function TypeBadge({ kind }: { kind: ReturnType<typeof kindFromMime> }) {
   );
 }
 
-function DocumentsHero() {
-  return (
-    <section className="relative overflow-hidden rounded-2xl border border-brand/15 bg-gradient-to-br from-[#5B8DEF] via-[#4A7AE8] to-[#3D6FE0] px-5 py-5 text-white shadow-float sm:px-7 sm:py-6">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-8 -top-10 size-48 rounded-full bg-white/10 blur-2xl"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -bottom-16 left-1/3 size-56 rounded-full bg-white/10 blur-3xl"
-      />
-      <div className="relative flex items-center justify-between gap-6">
-        <div className="min-w-0 max-w-xl">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.65rem]">Documents</h1>
-          <p className="mt-1.5 text-sm leading-relaxed text-white/85">
-            Store, organize and access your important documents securely.
-          </p>
-        </div>
-        <div className="relative hidden shrink-0 sm:block" aria-hidden>
-          <div className="relative grid size-[4.75rem] place-items-center rounded-2xl bg-white/15 shadow-lg ring-1 ring-white/25 backdrop-blur-sm">
-            <Folder className="size-10 text-amber-200" strokeWidth={1.5} fill="currentColor" />
-            <span className="absolute -bottom-1 -right-1 grid size-7 place-items-center rounded-full bg-white text-brand shadow-md ring-2 ring-[#4A7AE8]">
-              <Lock className="size-3.5" strokeWidth={2.25} />
-            </span>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 function matchesType(doc: ClientDocument, filter: DocTypeFilter) {
   if (filter === "all") return true;
   const kind = kindFromMime(doc.mimeType, doc.title);
@@ -168,18 +144,27 @@ function sortDocs(docs: ClientDocument[], sort: DocSort) {
         return Date.parse(b.createdAt || "") - Date.parse(a.createdAt || "");
       case "modified":
       default:
-        return Date.parse(b.updatedAt || b.createdAt || "") - Date.parse(a.updatedAt || a.createdAt || "");
+        return (
+          Date.parse(b.updatedAt || b.createdAt || "") -
+          Date.parse(a.updatedAt || a.createdAt || "")
+        );
     }
   });
   return copy;
 }
 
-function fileToBase64(file: File): Promise<string> {
+function fileToBase64(file: File, onProgress?: (ratio: number) => void): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
+    reader.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress?.(event.loaded / event.total);
+      }
+    };
     reader.onload = () => {
       const result = String(reader.result || "");
       const base64 = result.includes(",") ? result.split(",")[1]! : result;
+      onProgress?.(1);
       resolve(base64);
     };
     reader.onerror = () => reject(reader.error ?? new Error("Could not read file"));
@@ -187,15 +172,26 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
-function triggerBrowserDownload(base64: string, contentType: string, filename: string) {
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  const blob = new Blob([bytes], { type: contentType });
+function patchDocumentTitle(queryClient: QueryClient, id: string, title: string) {
+  queryClient.setQueryData(DOCUMENTS_QUERY_KEY, (old: DocumentsListResult | undefined) => {
+    if (!old) return old;
+    return {
+      ...old,
+      documents: old.documents.map((doc) => (doc.id === id ? { ...doc, title } : doc)),
+    };
+  });
+}
+
+function triggerBrowserDownload(bytes: Uint8Array, contentType: string, filename: string) {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy], { type: contentType || "application/octet-stream" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
 
 /**
@@ -212,8 +208,8 @@ export function DocumentsPage() {
   const viewMode = useDocumentsUi((s) => s.viewMode);
   const typeFilter = useDocumentsUi((s) => s.typeFilter);
   const sort = useDocumentsUi((s) => s.sort);
-  const search = useDocumentsUi((s) => s.search);
   const uploadOpen = useDocumentsUi((s) => s.uploadOpen);
+  const search = useUI((s) => s.query);
 
   const setSelectedIds = useDocumentsUi((s) => s.setSelectedIds);
   const toggleSelected = useDocumentsUi((s) => s.toggleSelected);
@@ -222,14 +218,23 @@ export function DocumentsPage() {
   const setViewMode = useDocumentsUi((s) => s.setViewMode);
   const setTypeFilter = useDocumentsUi((s) => s.setTypeFilter);
   const setSort = useDocumentsUi((s) => s.setSort);
-  const setSearch = useDocumentsUi((s) => s.setSearch);
   const setUploadOpen = useDocumentsUi((s) => s.setUploadOpen);
+  const setQuery = useUI((s) => s.setQuery);
+
+  const [renameTarget, setRenameTarget] = useState<ClientDocument | null>(null);
+  const [createFolderOpen, setCreateFolderOpen] = useState(false);
+  const [moveTarget, setMoveTarget] = useState<ClientDocument | null>(null);
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ClientDocument | null>(null);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const workspaceQuery = useQuery({
     queryKey: DOCUMENTS_QUERY_KEY,
     queryFn: () => listDocumentsWorkspaceAction(),
     staleTime: 30_000,
   });
+  const firstVisitSkeleton = useFirstVisitSkeleton("documents", Boolean(workspaceQuery.data));
 
   const documents = workspaceQuery.data?.documents ?? [];
   const folders = workspaceQuery.data?.folders ?? [];
@@ -245,7 +250,7 @@ export function DocumentsPage() {
     const q = search.trim().toLowerCase();
     if (q) {
       rows = rows.filter((d) => {
-        const folderName = d.folderId ? folderNameById.get(d.folderId) ?? "" : "";
+        const folderName = d.folderId ? (folderNameById.get(d.folderId) ?? "") : "";
         return (
           d.title.toLowerCase().includes(q) ||
           (d.mimeType || "").toLowerCase().includes(q) ||
@@ -262,25 +267,33 @@ export function DocumentsPage() {
     if (previewId && !filtered.some((d) => d.id === previewId)) return documents;
     return filtered;
   }, [documents, filtered, previewId]);
-  const currentFolderName = folderId
-    ? folderNameById.get(folderId) ?? "Folder"
-    : "All Documents";
+  const currentFolderName = folderId ? (folderNameById.get(folderId) ?? "Folder") : "All Documents";
 
-  const invalidate = () =>
-    void queryClient.invalidateQueries({ queryKey: DOCUMENTS_QUERY_KEY });
+  const invalidate = () => void queryClient.invalidateQueries({ queryKey: DOCUMENTS_QUERY_KEY });
+
+  const createFolderMutation = useMutation({
+    mutationFn: (name: string) => createDocumentFolderAction({ data: { name } }),
+    onSuccess: () => {
+      invalidate();
+      toast.success("Folder created");
+      setCreateFolderOpen(false);
+    },
+    onError: (e) => toast.error(toActionMessage(e, "Could not create folder")),
+  });
 
   const renameMutation = useMutation({
     mutationFn: (data: { id: string; title: string }) => renameDocumentAction({ data }),
-    onSuccess: () => {
+    onSuccess: (_result, vars) => {
+      patchDocumentTitle(queryClient, vars.id, vars.title);
       invalidate();
       toast.success("Document renamed");
+      setRenameTarget(null);
     },
     onError: (e) => toast.error(toActionMessage(e, "Could not rename")),
   });
 
   const moveMutation = useMutation({
-    mutationFn: (data: { id: string; folderId: string | null }) =>
-      moveDocumentAction({ data }),
+    mutationFn: (data: { id: string; folderId: string | null }) => moveDocumentAction({ data }),
     onSuccess: () => {
       invalidate();
       clearSelection();
@@ -301,47 +314,61 @@ export function DocumentsPage() {
 
   const downloadOne = async (doc: ClientDocument) => {
     try {
-      const file = await downloadDocumentAction({ data: { id: doc.id } });
-      triggerBrowserDownload(
-        file.base64,
-        file.contentType,
-        file.filename || doc.title,
-      );
+      const file = await fetchDocumentContent(doc.id);
+      triggerBrowserDownload(file.bytes, file.contentType, file.filename || doc.title);
       toast.success("Download started");
     } catch (e) {
-      toast.error(toActionMessage(e, "Could not download"));
+      const message = toActionMessage(e, "Could not download");
+      if (previewFailureKind(message) === "auth") {
+        toast.error("Your session expired. Sign in again to continue.");
+        window.location.assign(buildLoginRedirectFor(window.location.href));
+        return;
+      }
+      toast.error(message);
+    }
+  };
+
+  const loadMoreDocuments = async () => {
+    const current = workspaceQuery.data;
+    if (!current?.hasMore || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const next = await listDocumentsWorkspaceAction({ data: { offset: current.nextOffset } });
+      queryClient.setQueryData(DOCUMENTS_QUERY_KEY, (old: DocumentsListResult | undefined) => {
+        if (!old) return next;
+        const seen = new Set(old.documents.map((doc) => doc.id));
+        return {
+          ...old,
+          documents: [...old.documents, ...next.documents.filter((doc) => !seen.has(doc.id))],
+          hasMore: next.hasMore,
+          nextOffset: next.nextOffset,
+        };
+      });
+    } catch (e) {
+      toast.error(toActionMessage(e, "Could not load more documents"));
+    } finally {
+      setLoadingMore(false);
     }
   };
 
   const onRename = (doc: ClientDocument) => {
-    const next = window.prompt("Rename document", doc.title)?.trim();
-    if (!next || next === doc.title) return;
-    renameMutation.mutate({ id: doc.id, title: next });
+    setRenameTarget(doc);
   };
 
   const onMove = (doc: ClientDocument) => {
-    const choices = ["(All / Unfiled)", ...folders.map((f) => f.name)];
-    const pick = window.prompt(
-      `Move "${doc.title}" to folder:\n${choices.map((c, i) => `${i}. ${c}`).join("\n")}`,
-      "0",
-    );
-    if (pick == null) return;
-    const idx = Number(pick);
-    if (!Number.isFinite(idx) || idx < 0 || idx >= choices.length) {
-      toast.error("Invalid folder choice");
-      return;
-    }
-    const folderIdNext = idx === 0 ? null : folders[idx - 1]!.id;
-    moveMutation.mutate({ id: doc.id, folderId: folderIdNext });
+    setMoveTarget(doc);
   };
 
   const onDelete = (doc: ClientDocument) => {
-    if (!window.confirm(`Delete "${doc.title}"? This removes it from your vault.`)) return;
-    deleteMutation.mutate(doc.id, {
-      onSuccess: () => {
-        if (previewId === doc.id) setPreviewId(null);
-      },
-    });
+    setDeleteTarget(doc);
+  };
+
+  const runAction = (doc: ClientDocument, action: DocumentActionId) => {
+    if (action === "rename") onRename(doc);
+    else if (action === "share") openShare(doc.title);
+    else if (action === "download") void downloadOne(doc);
+    else if (action === "move") onMove(doc);
+    else onDelete(doc);
   };
 
   const deleteFromPreview = async (doc: ClientDocument) => {
@@ -362,70 +389,29 @@ export function DocumentsPage() {
 
   const bulkDelete = () => {
     if (!selectedIds.length) return;
-    if (!window.confirm(`Delete ${selectedIds.length} document(s)?`)) return;
-    void (async () => {
-      for (const id of selectedIds) {
-        try {
-          await deleteDocumentAction({ data: { id } });
-        } catch (e) {
-          toast.error(toActionMessage(e, "Could not delete one or more files"));
-          break;
-        }
-      }
-      invalidate();
-      clearSelection();
-    })();
+    setBulkDeleteOpen(true);
   };
 
   const bulkMove = () => {
     if (!selectedIds.length) return;
-    const choices = ["(All / Unfiled)", ...folders.map((f) => f.name)];
-    const pick = window.prompt(
-      `Move ${selectedIds.length} file(s) to:\n${choices.map((c, i) => `${i}. ${c}`).join("\n")}`,
-      "0",
-    );
-    if (pick == null) return;
-    const idx = Number(pick);
-    if (!Number.isFinite(idx) || idx < 0 || idx >= choices.length) return;
-    const folderIdNext = idx === 0 ? null : folders[idx - 1]!.id;
-    void (async () => {
-      for (const id of selectedIds) {
-        await moveDocumentAction({ data: { id, folderId: folderIdNext } });
-      }
-      invalidate();
-      clearSelection();
-      toast.success("Moved");
-    })();
+    setBulkMoveOpen(true);
+  };
+
+  const allSelected = filtered.length > 0 && filtered.every((doc) => selectedIds.includes(doc.id));
+  const someSelected = selectedIds.some((id) => filtered.some((doc) => doc.id === id));
+  const selectionMode = selectedIds.length > 0;
+
+  const toggleSelectAll = () => {
+    if (allSelected) clearSelection();
+    else setSelectedIds(filtered.map((doc) => doc.id));
   };
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto no-scrollbar">
         <div className="space-y-4 px-4 py-4 sm:px-5 sm:py-5">
-          <DocumentsHero />
-
-          {/* Toolbar — search, filters, view, actions on one row */}
+          {/* Toolbar — filters, view, actions on one row */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[160px] flex-1 basis-[14rem]">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-faint" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search documents..."
-                className="h-9 w-full rounded-xl border border-hairline bg-surface pl-8 pr-8 text-sm outline-none transition-shadow focus:ring-2 focus:ring-brand/25"
-              />
-              {search ? (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink"
-                  onClick={() => setSearch("")}
-                >
-                  <X className="size-3.5" />
-                </button>
-              ) : null}
-            </div>
-
             <div className="relative">
               <select
                 value={typeFilter}
@@ -485,7 +471,14 @@ export function DocumentsPage() {
             </div>
 
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              <CreateFolderButton onCreated={invalidate} />
+              <button
+                type="button"
+                onClick={() => setCreateFolderOpen(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-hairline bg-surface px-3.5 text-sm font-medium text-ink shadow-sm transition-colors hover:bg-muted/60"
+              >
+                <Plus className="size-4" strokeWidth={1.75} />
+                New Folder
+              </button>
               <button
                 type="button"
                 onClick={() => setUploadOpen(true)}
@@ -500,7 +493,11 @@ export function DocumentsPage() {
           {selectedIds.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand/20 bg-accent/50 px-3 py-2 text-xs">
               <span className="font-semibold text-ink">{selectedIds.length} selected</span>
-              <button type="button" className="rounded-lg px-2 py-1 hover:bg-muted" onClick={bulkMove}>
+              <button
+                type="button"
+                className="rounded-lg px-2 py-1 hover:bg-muted"
+                onClick={bulkMove}
+              >
                 Move
               </button>
               <button
@@ -510,7 +507,11 @@ export function DocumentsPage() {
               >
                 Delete
               </button>
-              <button type="button" className="rounded-lg px-2 py-1 hover:bg-muted" onClick={clearSelection}>
+              <button
+                type="button"
+                className="rounded-lg px-2 py-1 hover:bg-muted"
+                onClick={clearSelection}
+              >
                 Clear
               </button>
             </div>
@@ -520,7 +521,7 @@ export function DocumentsPage() {
             {currentFolderName} · {filtered.length} file{filtered.length === 1 ? "" : "s"}
           </div>
 
-          {workspaceQuery.isLoading ? (
+          {(workspaceQuery.isLoading || firstVisitSkeleton) && !workspaceQuery.isError ? (
             <div className="space-y-2">
               {Array.from({ length: 6 }).map((_, i) => (
                 <div key={i} className="h-14 animate-pulse rounded-xl bg-muted/70" />
@@ -529,7 +530,10 @@ export function DocumentsPage() {
           ) : workspaceQuery.isError ? (
             <EmptyBlock
               title="Could not load documents"
-              description={toActionMessage(workspaceQuery.error, "Check your connection and try again.")}
+              description={toActionMessage(
+                workspaceQuery.error,
+                "Check your connection and try again.",
+              )}
               actionLabel="Retry"
               onAction={() => void workspaceQuery.refetch()}
             />
@@ -552,7 +556,7 @@ export function DocumentsPage() {
               actionLabel={search || typeFilter !== "all" ? "Clear filters" : "Upload Document"}
               onAction={() => {
                 if (search || typeFilter !== "all") {
-                  setSearch("");
+                  setQuery("");
                   setTypeFilter("all");
                 } else {
                   setUploadOpen(true);
@@ -561,14 +565,21 @@ export function DocumentsPage() {
             />
           ) : viewMode === "list" ? (
             <div className="overflow-hidden rounded-2xl border border-hairline bg-surface shadow-sm">
-              <div className="hidden grid-cols-[40px_minmax(0,1.7fr)_minmax(0,0.85fr)_88px_80px_96px_44px] gap-2 border-b border-hairline bg-muted/25 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-ink-faint md:grid">
-                <span />
+              <div className="hidden grid-cols-[40px_minmax(0,1.7fr)_minmax(0,0.85fr)_88px_80px_96px_minmax(168px,0.9fr)] gap-2 border-b border-hairline bg-muted/25 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-ink-faint md:grid">
+                <span className="grid place-items-center">
+                  <IndeterminateCheckbox
+                    checked={allSelected}
+                    indeterminate={someSelected && !allSelected}
+                    onChange={toggleSelectAll}
+                    label="Select all documents"
+                  />
+                </span>
                 <span>Name</span>
                 <span>Folder</span>
                 <span>Type</span>
                 <span>Size</span>
                 <span>Modified</span>
-                <span />
+                <span>Actions</span>
               </div>
               {filtered.map((doc, i) => {
                 const kind = kindFromMime(doc.mimeType, doc.title);
@@ -577,22 +588,27 @@ export function DocumentsPage() {
                   <div
                     key={doc.id}
                     className={cn(
-                      "grid grid-cols-[40px_minmax(0,1fr)_44px] items-center gap-2 px-4 py-3 md:grid-cols-[40px_minmax(0,1.7fr)_minmax(0,0.85fr)_88px_80px_96px_44px]",
+                      "group grid grid-cols-[40px_minmax(0,1fr)_minmax(120px,0.8fr)] items-center gap-2 px-4 py-3 md:grid-cols-[40px_minmax(0,1.7fr)_minmax(0,0.85fr)_88px_80px_96px_minmax(168px,0.9fr)]",
                       i > 0 && "border-t border-hairline",
                       selected ? "bg-accent/55" : "hover:bg-muted/40",
                     )}
                   >
-                    <input
-                      type="checkbox"
+                    <IndeterminateCheckbox
                       checked={selected}
                       onChange={() => toggleSelected(doc.id)}
-                      aria-label={`Select ${doc.title}`}
-                      className="size-4 accent-[var(--color-brand,#2863E9)]"
+                      label={`Select ${doc.title}`}
+                      className={cn(
+                        "justify-self-center",
+                        selectionMode || selected
+                          ? "opacity-100"
+                          : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+                      )}
                     />
                     <button
                       type="button"
                       className="flex min-w-0 items-center gap-3 text-left"
                       onClick={() => setPreviewId(doc.id)}
+                      onDoubleClick={() => setPreviewId(doc.id)}
                     >
                       <span
                         className={cn(
@@ -608,10 +624,12 @@ export function DocumentsPage() {
                       >
                         <TypeIcon kind={kind} />
                       </span>
-                      <span className="min-w-0 truncate text-sm font-medium text-ink">{doc.title}</span>
+                      <span className="min-w-0 truncate text-sm font-medium text-ink">
+                        {doc.title}
+                      </span>
                     </button>
                     <span className="hidden truncate text-xs text-ink-muted md:block">
-                      {doc.folderId ? folderNameById.get(doc.folderId) ?? "—" : "Unfiled"}
+                      {doc.folderId ? (folderNameById.get(doc.folderId) ?? "—") : "Unfiled"}
                     </span>
                     <span className="hidden md:block">
                       <TypeBadge kind={kind} />
@@ -622,14 +640,7 @@ export function DocumentsPage() {
                     <span className="hidden text-xs text-ink-muted md:block">
                       {relativeTime(doc.updatedAt || doc.createdAt)}
                     </span>
-                    <RowMenu
-                      onOpen={() => setPreviewId(doc.id)}
-                      onRename={() => onRename(doc)}
-                      onMove={() => onMove(doc)}
-                      onShare={() => openShare(doc.title)}
-                      onDownload={() => void downloadOne(doc)}
-                      onDelete={() => onDelete(doc)}
-                    />
+                    <DocumentRowActions onAction={(action) => runAction(doc, action)} />
                   </div>
                 );
               })}
@@ -643,16 +654,20 @@ export function DocumentsPage() {
                   <div
                     key={doc.id}
                     className={cn(
-                      "rounded-2xl border border-hairline bg-surface p-3 shadow-sm transition-shadow hover:shadow-float",
+                      "group rounded-2xl border border-hairline bg-surface p-3 shadow-sm transition-shadow hover:shadow-float",
                       selected ? "ring-2 ring-brand/30" : "",
                     )}
                   >
                     <div className="mb-2 flex items-start justify-between gap-2">
-                      <input
-                        type="checkbox"
+                      <IndeterminateCheckbox
                         checked={selected}
                         onChange={() => toggleSelected(doc.id)}
-                        aria-label={`Select ${doc.title}`}
+                        label={`Select ${doc.title}`}
+                        className={cn(
+                          selectionMode || selected
+                            ? "opacity-100"
+                            : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+                        )}
                       />
                       <RowMenu
                         onOpen={() => setPreviewId(doc.id)}
@@ -667,6 +682,7 @@ export function DocumentsPage() {
                       type="button"
                       className="w-full text-left"
                       onClick={() => setPreviewId(doc.id)}
+                      onDoubleClick={() => setPreviewId(doc.id)}
                     >
                       <div
                         className={cn(
@@ -695,6 +711,22 @@ export function DocumentsPage() {
               })}
             </div>
           )}
+
+          {workspaceQuery.data?.hasMore ? (
+            <div className="flex flex-col items-center gap-2 pt-1">
+              <p className="text-xs text-ink-muted">
+                Showing the first {documents.length} documents. Load more to see the rest.
+              </p>
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={() => void loadMoreDocuments()}
+                className="inline-flex h-9 items-center rounded-lg border border-hairline bg-surface px-3 text-sm font-medium text-ink hover:bg-muted disabled:opacity-60"
+              >
+                {loadingMore ? "Loading…" : "Load more"}
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -715,7 +747,7 @@ export function DocumentsPage() {
         documents={previewDocuments}
         documentId={previewId}
         folderNameFor={(doc) =>
-          doc.folderId ? folderNameById.get(doc.folderId) ?? "—" : "Unfiled"
+          doc.folderId ? (folderNameById.get(doc.folderId) ?? "—") : "Unfiled"
         }
         onClose={() => setPreviewId(null)}
         onNavigate={(id) => setPreviewId(id)}
@@ -725,33 +757,116 @@ export function DocumentsPage() {
         onDownload={(doc) => void downloadOne(doc)}
         onDelete={deleteFromPreview}
       />
+
+      <NameDialog
+        open={createFolderOpen}
+        title="New folder"
+        description="Give this folder a name."
+        confirmLabel="Create"
+        busy={createFolderMutation.isPending}
+        onOpenChange={setCreateFolderOpen}
+        onConfirm={async (name) => {
+          await createFolderMutation.mutateAsync(name);
+        }}
+      />
+      <NameDialog
+        open={Boolean(renameTarget)}
+        title="Rename document"
+        initialValue={renameTarget?.title ?? ""}
+        currentValue={renameTarget?.title}
+        confirmLabel="Save"
+        busy={renameMutation.isPending}
+        onOpenChange={(open) => {
+          if (!open) setRenameTarget(null);
+        }}
+        onConfirm={async (title) => {
+          if (!renameTarget) return;
+          await renameMutation.mutateAsync({ id: renameTarget.id, title });
+        }}
+      />
+      <FolderPickerDialog
+        open={Boolean(moveTarget)}
+        title="Move document"
+        description={moveTarget ? `Choose a folder for "${moveTarget.title}".` : undefined}
+        folders={folders}
+        busy={moveMutation.isPending}
+        onOpenChange={(open) => {
+          if (!open) setMoveTarget(null);
+        }}
+        onPick={(folderIdNext) => {
+          if (!moveTarget) return;
+          moveMutation.mutate(
+            { id: moveTarget.id, folderId: folderIdNext },
+            { onSuccess: () => setMoveTarget(null) },
+          );
+        }}
+      />
+      <FolderPickerDialog
+        open={bulkMoveOpen}
+        title="Move selected documents"
+        description={`Choose a folder for ${selectedIds.length} file${selectedIds.length === 1 ? "" : "s"}.`}
+        folders={folders}
+        onOpenChange={setBulkMoveOpen}
+        onPick={(folderIdNext) => {
+          void (async () => {
+            for (const id of selectedIds) {
+              await moveDocumentAction({ data: { id, folderId: folderIdNext } });
+            }
+            invalidate();
+            clearSelection();
+            setBulkMoveOpen(false);
+            toast.success("Moved");
+          })();
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete document?"
+        description={
+          deleteTarget
+            ? `Delete "${deleteTarget.title}"? This removes it from your vault.`
+            : "Delete this document?"
+        }
+        confirmLabel="Delete"
+        destructive
+        busy={deleteMutation.isPending}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        onConfirm={() => {
+          if (!deleteTarget) return;
+          deleteMutation.mutate(deleteTarget.id, {
+            onSuccess: () => {
+              if (previewId === deleteTarget.id) setPreviewId(null);
+              setDeleteTarget(null);
+            },
+          });
+        }}
+      />
+      <ConfirmDialog
+        open={bulkDeleteOpen}
+        title="Delete selected documents?"
+        description={`Delete ${selectedIds.length} document${selectedIds.length === 1 ? "" : "s"}? This cannot be undone.`}
+        confirmLabel="Delete"
+        destructive
+        onOpenChange={setBulkDeleteOpen}
+        onConfirm={() => {
+          void (async () => {
+            for (const id of selectedIds) {
+              try {
+                await deleteDocumentAction({ data: { id } });
+              } catch (e) {
+                toast.error(toActionMessage(e, "Could not delete one or more files"));
+                break;
+              }
+            }
+            invalidate();
+            clearSelection();
+            setBulkDeleteOpen(false);
+          })();
+        }}
+      />
     </div>
-  );
-}
-
-function CreateFolderButton({ onCreated }: { onCreated: () => void }) {
-  const mutation = useMutation({
-    mutationFn: (name: string) => createDocumentFolderAction({ data: { name } }),
-    onSuccess: () => {
-      onCreated();
-      toast.success("Folder created");
-    },
-    onError: (e) => toast.error(toActionMessage(e, "Could not create folder")),
-  });
-
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        const name = window.prompt("Folder name")?.trim();
-        if (!name) return;
-        mutation.mutate(name);
-      }}
-      className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-hairline bg-surface px-3.5 text-sm font-medium text-ink shadow-sm transition-colors hover:bg-muted/60"
-    >
-      <Plus className="size-4" strokeWidth={1.75} />
-      New Folder
-    </button>
   );
 }
 
@@ -786,14 +901,19 @@ function RowMenu({
       </button>
       {open && (
         <>
-          <button type="button" className="fixed inset-0 z-10 cursor-default" aria-label="Close menu" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 z-20 mt-1 w-40 overflow-hidden rounded-xl border border-hairline bg-surface py-1 shadow-lg">
+          <button
+            type="button"
+            className="fixed inset-0 z-10 cursor-default"
+            aria-label="Close menu"
+            onClick={() => setOpen(false)}
+          />
+          <div className="absolute right-0 z-20 mt-1 w-44 overflow-hidden rounded-xl border border-hairline bg-surface py-1 shadow-lg">
             {[
               ["Open", onOpen],
               ["Rename", onRename],
-              ["Move", onMove],
               ["Share", onShare],
               ["Download", onDownload],
+              ["Move", onMove],
               ["Delete", onDelete],
             ].map(([label, fn]) => (
               <button
@@ -848,8 +968,8 @@ function EmptyBlock({
 type UploadItem = {
   id: string;
   file: File;
-  status: "queued" | "uploading" | "done" | "failed";
-  progress: number;
+  status: "queued" | "reading" | "uploading" | "done" | "failed" | "cancelled";
+  progress: number | null;
   error?: string;
 };
 
@@ -882,106 +1002,104 @@ function UploadFlow({
         id: `${file.name}-${file.size}-${crypto.randomUUID()}`,
         file,
         status: "queued",
-        progress: 0,
+        progress: null,
       });
     }
     if (next.length) setItems((prev) => [...prev, ...next]);
   };
 
+  const cancelRef = useRef(false);
+  const knownProgress = items.filter((i) => i.progress != null);
   const overall =
-    items.length === 0
-      ? 0
-      : Math.round(items.reduce((s, i) => s + i.progress, 0) / items.length);
+    knownProgress.length === 0
+      ? null
+      : Math.round(knownProgress.reduce((s, i) => s + (i.progress ?? 0), 0) / knownProgress.length);
+
+  const uploadOne = async (item: UploadItem) => {
+    if (cancelRef.current) {
+      setItems((prev) =>
+        prev.map((p) => (p.id === item.id ? { ...p, status: "cancelled", progress: null } : p)),
+      );
+      return;
+    }
+    setItems((prev) =>
+      prev.map((p) =>
+        p.id === item.id ? { ...p, status: "reading", progress: 0, error: undefined } : p,
+      ),
+    );
+    try {
+      const base64 = await fileToBase64(item.file, (ratio) => {
+        setItems((prev) =>
+          prev.map((p) => (p.id === item.id ? { ...p, progress: Math.round(ratio * 100) } : p)),
+        );
+      });
+      if (cancelRef.current) {
+        setItems((prev) =>
+          prev.map((p) => (p.id === item.id ? { ...p, status: "cancelled", progress: null } : p)),
+        );
+        return;
+      }
+      setItems((prev) =>
+        prev.map((p) => (p.id === item.id ? { ...p, status: "uploading", progress: null } : p)),
+      );
+      await uploadDocumentAction({
+        data: {
+          filename: item.file.name,
+          mimeType: item.file.type || undefined,
+          folderId: destFolderId,
+          base64,
+        },
+      });
+      setItems((prev) =>
+        prev.map((p) => (p.id === item.id ? { ...p, status: "done", progress: 100 } : p)),
+      );
+    } catch (e) {
+      setItems((prev) =>
+        prev.map((p) =>
+          p.id === item.id
+            ? {
+                ...p,
+                status: "failed",
+                progress: null,
+                error: toActionMessage(e, "Upload failed"),
+              }
+            : p,
+        ),
+      );
+    }
+  };
 
   const startUpload = async () => {
     if (!items.length) return;
+    cancelRef.current = false;
     setPhase("progress");
     for (const item of items) {
       if (item.status === "done") continue;
-      setItems((prev) =>
-        prev.map((p) =>
-          p.id === item.id ? { ...p, status: "uploading", progress: 8, error: undefined } : p,
-        ),
-      );
-      try {
-        const base64 = await fileToBase64(item.file);
-        setItems((prev) =>
-          prev.map((p) => (p.id === item.id ? { ...p, progress: 55 } : p)),
-        );
-        await uploadDocumentAction({
-          data: {
-            filename: item.file.name,
-            mimeType: item.file.type || undefined,
-            folderId: destFolderId,
-            base64,
-          },
-        });
-        setItems((prev) =>
-          prev.map((p) =>
-            p.id === item.id ? { ...p, status: "done", progress: 100 } : p,
-          ),
-        );
-      } catch (e) {
-        setItems((prev) =>
-          prev.map((p) =>
-            p.id === item.id
-              ? {
-                  ...p,
-                  status: "failed",
-                  progress: 0,
-                  error: toActionMessage(e, "Upload failed"),
-                }
-              : p,
-          ),
-        );
-      }
+      await uploadOne(item);
     }
     setPhase("done");
-    const failed = items.filter((i) => i.status === "failed").length;
-    if (!failed) {
-      toast.success("Upload complete");
-      onDone();
+    if (!cancelRef.current) {
+      const failed = items.filter((i) => i.status === "failed").length;
+      if (!failed) {
+        toast.success("Upload complete");
+        onDone();
+      }
     }
   };
 
   const retryFailed = async () => {
-    const failed = items.filter((i) => i.status === "failed");
+    const failed = items.filter((i) => i.status === "failed" || i.status === "cancelled");
+    cancelRef.current = false;
     setItems((prev) =>
       prev.map((p) =>
-        p.status === "failed" ? { ...p, status: "queued", progress: 0, error: undefined } : p,
+        p.status === "failed" || p.status === "cancelled"
+          ? { ...p, status: "queued", progress: null, error: undefined }
+          : p,
       ),
     );
     setPhase("progress");
     for (const item of failed) {
-      setItems((prev) =>
-        prev.map((p) =>
-          p.id === item.id ? { ...p, status: "uploading", progress: 8 } : p,
-        ),
-      );
-      try {
-        const base64 = await fileToBase64(item.file);
-        await uploadDocumentAction({
-          data: {
-            filename: item.file.name,
-            mimeType: item.file.type || undefined,
-            folderId: destFolderId,
-            base64,
-          },
-        });
-        setItems((prev) =>
-          prev.map((p) =>
-            p.id === item.id ? { ...p, status: "done", progress: 100 } : p,
-          ),
-        );
-      } catch (e) {
-        setItems((prev) =>
-          prev.map((p) =>
-            p.id === item.id
-              ? { ...p, status: "failed", error: toActionMessage(e, "Upload failed") }
-              : p,
-          ),
-        );
-      }
+      await uploadOne(item);
     }
     setPhase("done");
   };
@@ -1019,7 +1137,9 @@ function UploadFlow({
                 }}
               >
                 <CloudUpload className="size-8 text-brand" strokeWidth={1.5} />
-                <div className="text-sm font-semibold text-ink">Drag and drop files here or click to browse</div>
+                <div className="text-sm font-semibold text-ink">
+                  Drag and drop files here or click to browse
+                </div>
                 <div className="text-xs text-ink-muted">
                   PDF, JPG, PNG, DOC, DOCX, XLS, ZIP · max {DOCUMENT_MAX_SIZE_LABEL}
                 </div>
@@ -1060,8 +1180,12 @@ function UploadFlow({
                     >
                       <FileText className="size-4 shrink-0 text-brand" />
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-xs font-medium text-ink">{item.file.name}</div>
-                        <div className="text-[11px] text-ink-muted">{formatBytes(item.file.size)}</div>
+                        <div className="truncate text-xs font-medium text-ink">
+                          {item.file.name}
+                        </div>
+                        <div className="text-[11px] text-ink-muted">
+                          {formatBytes(item.file.size)}
+                        </div>
                       </div>
                       <button
                         type="button"
@@ -1084,10 +1208,18 @@ function UploadFlow({
                 <span className="text-ink-muted">
                   {items.filter((i) => i.status === "done").length} of {items.length} files uploaded
                 </span>
-                <span className="font-semibold tabular-nums text-ink">{overall}%</span>
+                <span className="font-semibold tabular-nums text-ink">
+                  {overall == null ? "Working…" : `${overall}%`}
+                </span>
               </div>
               <div className="h-2 overflow-hidden rounded-full bg-muted">
-                <div className="h-full bg-brand transition-[width]" style={{ width: `${overall}%` }} />
+                <div
+                  className={cn(
+                    "h-full bg-brand transition-[width]",
+                    overall == null && "w-1/3 animate-pulse",
+                  )}
+                  style={overall == null ? undefined : { width: `${overall}%` }}
+                />
               </div>
               <ul className="space-y-2">
                 {items.map((item) => (
@@ -1098,15 +1230,22 @@ function UploadFlow({
                         {item.file.name}
                       </div>
                       {item.status === "done" && <CheckCircle2 className="size-4 text-success" />}
-                      {item.status === "failed" && <AlertCircle className="size-4 text-destructive" />}
-                      {item.status === "uploading" && (
+                      {item.status === "failed" && (
+                        <AlertCircle className="size-4 text-destructive" />
+                      )}
+                      {(item.status === "uploading" || item.status === "reading") && (
                         <Loader2 className="size-4 animate-spin text-brand" />
                       )}
                     </div>
                     <div className="mt-1 text-[11px] text-ink-muted">
                       {item.status === "done" && "Completed"}
-                      {item.status === "uploading" && `Uploading ${item.progress}%`}
+                      {item.status === "reading" &&
+                        (item.progress == null
+                          ? "Reading file…"
+                          : `Reading file ${item.progress}%`)}
+                      {item.status === "uploading" && "Uploading…"}
                       {item.status === "queued" && "Waiting"}
+                      {item.status === "cancelled" && "Cancelled"}
                       {item.status === "failed" && (item.error || "Failed")}
                     </div>
                   </li>
@@ -1119,7 +1258,11 @@ function UploadFlow({
         <div className="flex items-center justify-end gap-2 border-t border-hairline px-4 py-3">
           {phase === "pick" && (
             <>
-              <button type="button" className="h-9 rounded-lg px-3 text-sm text-ink-muted hover:bg-muted" onClick={onClose}>
+              <button
+                type="button"
+                className="h-9 rounded-lg px-3 text-sm text-ink-muted hover:bg-muted"
+                onClick={onClose}
+              >
                 Cancel
               </button>
               <button
@@ -1133,13 +1276,20 @@ function UploadFlow({
             </>
           )}
           {phase === "progress" && (
-            <button type="button" className="h-9 rounded-lg border border-hairline px-3 text-sm" onClick={onClose}>
+            <button
+              type="button"
+              className="h-9 rounded-lg border border-hairline px-3 text-sm"
+              onClick={() => {
+                cancelRef.current = true;
+                onClose();
+              }}
+            >
               Cancel All
             </button>
           )}
           {phase === "done" && (
             <>
-              {items.some((i) => i.status === "failed") && (
+              {items.some((i) => i.status === "failed" || i.status === "cancelled") && (
                 <button
                   type="button"
                   className="h-9 rounded-lg border border-hairline px-3 text-sm"
@@ -1162,7 +1312,6 @@ function UploadFlow({
     </div>
   );
 }
-
 
 /** Shared workspace query for sidebar + page. */
 export function useDocumentsWorkspaceQuery() {

@@ -4,11 +4,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { z } from "zod";
 import { BillingSettings } from "@/components/account/simple/BillingSettings";
+import { SettingsPageSkeleton, SettingsQueryError } from "@/components/account/simple/settings-ui";
 import {
-  SettingsPageSkeleton,
-  SettingsQueryError,
-} from "@/components/account/simple/settings-ui";
-import { accountQueryKeys, useBillingQuery } from "@/lib/account/account-queries";
+  accountQueryErrorMessage,
+  accountQueryKeys,
+  accountQueryShowsError,
+  useBillingQuery,
+} from "@/lib/account/account-queries";
+import { useFirstVisitSkeleton } from "@/hooks/use-first-visit-skeleton";
 import { buildAppUrl, buildManageBillingUrl, buildUpgradeUrl } from "@/config";
 import { syncSubscriptionAfterUpgradeAction } from "@/lib/account/server-actions";
 import { normalizeSubscriptionState } from "@/lib/billing/subscription-display";
@@ -24,6 +27,7 @@ export const Route = createFileRoute("/_app/account/billing")({
   validateSearch: (search) => billingSearchSchema.parse(search),
   component: function BillingRoute() {
     const query = useBillingQuery();
+    const firstVisit = useFirstVisitSkeleton("account-billing", Boolean(query.data));
     const queryClient = useQueryClient();
     const { upgraded, billingSynced, portalError } = Route.useSearch();
     const refreshedRef = useRef(false);
@@ -74,22 +78,27 @@ export const Route = createFileRoute("/_app/account/billing")({
       })();
     }, [upgraded, billingSynced, queryClient]);
 
-    if (!query.data && query.isFetching) {
-      return <SettingsPageSkeleton cards={2} />;
-    }
-
-    if (query.isError) {
+    if (accountQueryShowsError(query)) {
       return (
         <SettingsQueryError
           onRetry={() => void query.refetch()}
-          message={query.error instanceof Error ? query.error.message : undefined}
+          message={accountQueryErrorMessage(query.error)}
         />
       );
     }
 
+    if ((!query.data && query.isFetching) || firstVisit) {
+      return <SettingsPageSkeleton cards={2} />;
+    }
+
     const loaderData = query.data;
     if (!loaderData) {
-      return <SettingsPageSkeleton cards={2} />;
+      return (
+        <SettingsQueryError
+          onRetry={() => void query.refetch()}
+          message={accountQueryErrorMessage(query.error)}
+        />
+      );
     }
 
     if (!loaderData.ok) {

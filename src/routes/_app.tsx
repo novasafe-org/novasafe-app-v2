@@ -1,10 +1,13 @@
 import { useEffect } from "react";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { AppShell } from "@/components/shell/AppShell";
+import { VaultUnsavedGuard } from "@/components/vault/VaultUnsavedGuard";
 import { setClientSession, type AuthUser } from "@/lib/auth";
 import { ensureAuthenticatedUser } from "@/lib/auth/session-gate";
 import { FeatureFlagsProvider } from "@/lib/feature-flags";
+import { prefetchAppShell } from "@/lib/prefetch/app-shell-prefetch";
 import { syncVaultScopeForUser } from "@/lib/vault-store";
 
 /**
@@ -34,8 +37,10 @@ export const Route = createFileRoute("/_app")({
 function AppLayout() {
   const { user } = Route.useRouteContext();
   useHydrateClientSession(user);
+  usePostLoginPrefetch();
   return (
     <FeatureFlagsProvider authenticated>
+      <VaultUnsavedGuard />
       <AppShell />
     </FeatureFlagsProvider>
   );
@@ -46,4 +51,12 @@ function useHydrateClientSession(user: AuthUser): void {
     syncVaultScopeForUser(user.id);
     setClientSession({ user, pending: false });
   }, [user]);
+}
+
+function usePostLoginPrefetch(): void {
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  useEffect(() => {
+    prefetchAppShell(queryClient, router);
+  }, [queryClient, router]);
 }

@@ -10,9 +10,20 @@ export type ItemType =
   | "crypto"
   | "document"
   | "license"
-  | "database";
+  | "database"
+  | "bank_account"
+  | "email_account"
+  | "passport";
 
-export type CustomFieldType = "TEXT" | "PASSWORD" | "URL" | "EMAIL";
+export type CustomFieldType =
+  | "TEXT"
+  | "PASSWORD"
+  | "URL"
+  | "EMAIL"
+  | "PHONE"
+  | "NUMBER"
+  | "MULTILINE"
+  | "DATE";
 
 export interface PasswordHistoryEntry {
   id: string;
@@ -49,6 +60,7 @@ export interface VaultItem {
   lastOpenedAt: number;
   history: PasswordHistoryEntry[];
   otpSecret?: string;
+  appPackage?: string;
   breached?: boolean;
   customFields: CustomField[];
   // type-specific

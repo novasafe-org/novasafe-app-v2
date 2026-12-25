@@ -12,6 +12,8 @@ import {
   Files,
   BadgeCheck,
   Database,
+  Landmark,
+  Mail,
   type LucideIcon,
 } from "lucide-react";
 
@@ -75,6 +77,21 @@ export const TYPE_META: Record<ItemType, { label: string; icon: LucideIcon; tint
     label: "Database",
     icon: Database,
     tint: "bg-[color-mix(in_oklab,oklch(0.7_0.13_30)_12%,transparent)] text-[oklch(0.45_0.13_30)]",
+  },
+  bank_account: {
+    label: "Bank Account",
+    icon: Landmark,
+    tint: "bg-[color-mix(in_oklab,oklch(0.7_0.12_160)_12%,transparent)] text-[oklch(0.42_0.12_160)]",
+  },
+  email_account: {
+    label: "Email Account",
+    icon: Mail,
+    tint: "bg-[color-mix(in_oklab,oklch(0.7_0.14_250)_12%,transparent)] text-[oklch(0.45_0.14_250)]",
+  },
+  passport: {
+    label: "Passport",
+    icon: FileText,
+    tint: "bg-[color-mix(in_oklab,oklch(0.7_0.12_50)_12%,transparent)] text-[oklch(0.45_0.12_50)]",
   },
 };
 
