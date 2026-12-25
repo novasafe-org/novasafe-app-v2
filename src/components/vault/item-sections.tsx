@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { CustomField, CustomFieldType, PasswordHistoryEntry } from "@/lib/vault-types";
+import { FieldLabel } from "@/lib/vault/field-label-icons";
 import { cn } from "@/lib/utils";
 
 export const formatHistoryDate = (ts: number) =>
@@ -68,7 +69,7 @@ const SectionShell = ({
     <div className="mb-1.5 flex items-center justify-between px-0.5">
       <p className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-faint">
         {icon}
-        {label}
+        <FieldLabel label={label} />
       </p>
       {action}
     </div>
@@ -144,7 +145,9 @@ function CustomFieldRow({
     return (
       <div className="group px-3 py-2.5">
         <div className="flex items-start justify-between gap-2">
-          <p className="text-[11px] font-medium text-brand">{field.name}</p>
+          <p className="text-[11px] font-medium text-brand">
+            <FieldLabel label={field.name} custom />
+          </p>
         </div>
         <div className="mt-1 flex items-center gap-2">
           <p className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium tracking-wide">
@@ -190,7 +193,9 @@ function CustomFieldRow({
   return (
     <div className="group flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-muted/40">
       <div className="min-w-0 flex-1">
-        <p className="text-[11px] font-medium text-brand">{field.name}</p>
+        <p className="text-[11px] font-medium text-brand">
+          <FieldLabel label={field.name} custom />
+        </p>
         <p className="mt-0.5 truncate text-[13.5px] font-medium">{field.value}</p>
       </div>
       <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
@@ -234,7 +239,7 @@ function CustomFieldRow({
 export function PasswordHistorySection({
   entries,
   collapsible = true,
-  defaultOpen = true,
+  defaultOpen = false,
   onDeleteEntry,
 }: {
   entries: PasswordHistoryEntry[];
@@ -369,7 +374,7 @@ export function CustomFieldsEditor({
     <div>
       <div className="mb-1.5 flex items-center justify-between">
         <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-faint">
-          Custom Fields
+          <FieldLabel label="Custom Fields" />
         </span>
         <button
           type="button"

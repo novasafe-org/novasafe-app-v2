@@ -3,6 +3,7 @@ import { Copy, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 
 import { generateTotpCode, totpSecondsRemaining } from "@/lib/vault/totp";
+import { FieldLabel } from "@/lib/vault/field-label-icons";
 import { cn } from "@/lib/utils";
 
 export function VaultTotpRow({ secret }: { secret: string }) {
@@ -23,7 +24,9 @@ export function VaultTotpRow({ secret }: { secret: string }) {
 
   return (
     <div className="group" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <div className="mb-1.5 text-xs font-medium text-brand">2FA code</div>
+      <div className="mb-1.5 text-xs font-medium text-brand">
+        <FieldLabel label="2FA code" />
+      </div>
       <div
         className={cn(
           "flex items-center gap-2 rounded-xl py-2.5 transition-colors",

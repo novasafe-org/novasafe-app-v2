@@ -10,6 +10,7 @@ import {
   uploadVaultAttachmentAction,
 } from "@/lib/vault/server-actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FieldLabel } from "@/lib/vault/field-label-icons";
 
 const MAX_ATTACHMENTS = 10;
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -77,7 +78,9 @@ export function VaultAttachments({ itemId, editable }: { itemId: string; editabl
 
   return (
     <div>
-      <div className="mb-1.5 text-xs font-medium text-brand">Attachments</div>
+      <div className="mb-1.5 text-xs font-medium text-brand">
+        <FieldLabel label="Attachments" />
+      </div>
       {loading ? (
         <p className="text-xs text-ink-muted">Loading attachments…</p>
       ) : attachments.length === 0 ? (
@@ -167,7 +170,9 @@ export function PendingAttachmentsPicker({
 }) {
   return (
     <div>
-      <div className="mb-1.5 text-xs font-medium text-brand">Attachments</div>
+      <div className="mb-1.5 text-xs font-medium text-brand">
+        <FieldLabel label="Attachments" />
+      </div>
       {files.length > 0 ? (
         <ul className="mb-2 space-y-1">
           {files.map((entry) => (

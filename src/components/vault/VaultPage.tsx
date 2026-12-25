@@ -59,6 +59,7 @@ import { NameDialog } from "@/components/ui/name-dialog";
 import { VaultTotpRow } from "@/components/vault/VaultTotpRow";
 import { VaultAttachments } from "@/components/vault/VaultAttachments";
 import { vaultCategoryFieldsFor, categoryShowsUrl } from "@/lib/vault/category-fields";
+import { FieldLabel } from "@/lib/vault/field-label-icons";
 import { isLikelyTotpSecret, normalizeTotpSecret } from "@/lib/vault/totp";
 import {
   setVaultEditGuard,
@@ -757,6 +758,8 @@ function Inspector({
   const committingRef = useRef(false);
   const displayLastOpenedRef = useRef(item.lastOpenedAt);
   const [displayLastOpenedAt, setDisplayLastOpenedAt] = useState(item.lastOpenedAt);
+  const onUpsertRef = useRef(onUpsert);
+  onUpsertRef.current = onUpsert;
   const M = TYPE_META[item.type];
 
   useEffect(() => {
@@ -779,7 +782,7 @@ function Inspector({
       .then((result) => {
         if (!cancelled) {
           const pinnedLastOpened = displayLastOpenedRef.current;
-          onUpsert({ ...result.item, lastOpenedAt: pinnedLastOpened });
+          onUpsertRef.current({ ...result.item, lastOpenedAt: pinnedLastOpened });
         }
       })
       .catch((err) => {
@@ -791,7 +794,7 @@ function Inspector({
     return () => {
       cancelled = true;
     };
-  }, [item.id, onUpsert]);
+  }, [item.id]);
 
   useEffect(() => {
     if (editing) {
@@ -909,10 +912,6 @@ function Inspector({
       }
       return;
     }
-    if (loadingDetails) {
-      toast.message("Loading secure fields…");
-      return;
-    }
     beginEdit();
   }
 
@@ -972,7 +971,7 @@ function Inspector({
       )}
       aria-busy={saving}
     >
-      <div className="shrink-0 w-full border-b border-hairline bg-surface px-4 py-4 sm:px-6 md:px-8">
+      <div className="shrink-0 w-full border-b border-hairline bg-[color:var(--canvas)] px-4 py-4 sm:px-6 md:px-8">
         <div className="flex items-start gap-4">
           <ItemFavicon item={item} size={44} />
           <div className="min-w-0 flex-1">
@@ -1030,7 +1029,7 @@ function Inspector({
                           : "Edit"
                   }
                   pressed={editing}
-                  disabled={saving || (loadingDetails && !editing)}
+                  disabled={saving}
                   onClick={() => void toggleEditing()}
                 >
                   {saving ? (
@@ -1323,7 +1322,9 @@ function ViewField({
 
   return (
     <div className="py-3" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <div className="mb-1.5 text-xs font-medium text-brand">{label}</div>
+      <div className="mb-1.5 text-xs font-medium text-brand">
+        <FieldLabel label={label} />
+      </div>
       <button
         type="button"
         onClick={handleCopy}
@@ -1375,7 +1376,9 @@ function ViewField({
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="py-3">
-      <div className="mb-1.5 text-xs font-medium text-brand">{label}</div>
+      <div className="mb-1.5 text-xs font-medium text-brand">
+        <FieldLabel label={label} />
+      </div>
       <div className="flex max-w-[28rem] items-center gap-2">{children}</div>
     </div>
   );
@@ -1383,7 +1386,9 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block py-3">
-      <span className="mb-1.5 block text-xs font-medium text-brand">{label}</span>
+      <span className="mb-1.5 block text-xs font-medium text-brand">
+        <FieldLabel label={label} />
+      </span>
       {children}
     </label>
   );

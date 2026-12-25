@@ -23,8 +23,7 @@ export function AppShell() {
     const apply = () => {
       const dark =
         theme === "dark" ||
-        (theme === "system" &&
-          window.matchMedia("(prefers-color-scheme: dark)").matches);
+        (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
       document.documentElement.classList.toggle("dark", dark);
     };
     apply();
@@ -42,9 +41,7 @@ export function AppShell() {
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        const el = document.querySelector<HTMLInputElement>(
-          'input[aria-label="Search vault"]',
-        );
+        const el = document.querySelector<HTMLInputElement>('input[aria-label="Search vault"]');
         el?.focus();
       }
     };
@@ -53,16 +50,14 @@ export function AppShell() {
   }, [setNewOpen]);
 
   return (
-    <div className="h-[100dvh] w-full overflow-hidden bg-[color:var(--canvas)]">
-      <div className="mx-auto flex h-full max-w-[1440px] min-h-0 flex-col">
-        <div className="flex min-h-0 flex-1 overflow-hidden border-x border-hairline bg-surface">
-          <Sidebar onNew={() => setNewOpen(true)} />
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[color:var(--canvas)]">
-            <TopBar query={query} onQuery={setQuery} onNew={() => setNewOpen(true)} />
-            <main className={cn("min-h-0 flex-1", isHome ? "overflow-y-auto" : "overflow-hidden")}>
-              <Outlet />
-            </main>
-          </div>
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[color:var(--canvas)]">
+      <TopBar query={query} onQuery={setQuery} onNew={() => setNewOpen(true)} />
+      <div className="flex min-h-0 flex-1 overflow-hidden bg-surface">
+        <Sidebar onNew={() => setNewOpen(true)} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[color:var(--canvas)]">
+          <main className={cn("min-h-0 flex-1", isHome ? "overflow-y-auto" : "overflow-hidden")}>
+            <Outlet />
+          </main>
         </div>
       </div>
       <MobileNav />
