@@ -9,11 +9,11 @@ import {
   History,
   Plus,
   Trash2,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { CustomField, CustomFieldType, PasswordHistoryEntry } from "@/lib/vault-types";
 import { FieldLabel } from "@/lib/vault/field-label-icons";
+import { VaultDashedAddButton } from "@/components/vault/VaultDashedAddButton";
 import { cn } from "@/lib/utils";
 
 export const formatHistoryDate = (ts: number) =>
@@ -41,7 +41,7 @@ function useCopyAction() {
 }
 
 const editorInputClass =
-  "h-9 w-full rounded-md border border-hairline bg-surface px-2.5 text-[13px] outline-none focus:border-transparent focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--brand)_22%,transparent)]";
+  "h-10 w-full rounded-[10px] border border-hairline bg-[color:var(--canvas)] px-2.5 text-[12px] font-medium outline-none focus:border-transparent focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--brand)_22%,transparent)]";
 
 const FIELD_TYPES: { value: CustomFieldType; label: string }[] = [
   { value: "TEXT", label: "Text" },
@@ -99,6 +99,8 @@ export function CustomFieldsSection({
   onAddField?: () => void;
   onDeleteField?: (fieldId: string) => void;
 }) {
+  if (fields.length === 0 && !onAddField) return null;
+
   return (
     <SectionShell
       label="Custom Fields"
@@ -249,39 +251,40 @@ export function PasswordHistorySection({
 }) {
   const [open, setOpen] = useState(defaultOpen);
 
+  if (!entries.some((entry) => !entry.active)) return null;
+
   return (
-    <div>
+    <div className="overflow-hidden rounded-[17px] border border-hairline bg-surface">
       <button
         type="button"
         onClick={() => collapsible && setOpen((o) => !o)}
         className={cn(
-          "mb-1.5 flex w-full items-center justify-between px-0.5",
+          "flex w-full items-center gap-3 px-3.5 py-3.5 text-left",
           collapsible && "cursor-pointer",
         )}
         disabled={!collapsible}
       >
-        <p className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-faint">
-          <History className="h-3 w-3" />
-          Password History
-        </p>
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-brand/12 text-brand">
+          <History className="size-5" strokeWidth={1.75} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-bold text-ink">Password History</span>
+          <span className="mt-0.5 block text-[11px] font-medium text-ink-muted">
+            {entries.length} version{entries.length === 1 ? "" : "s"} • Encrypted & secure
+          </span>
+        </span>
         {collapsible && (
-          <ChevronDown
-            className={cn("h-3.5 w-3.5 text-ink-muted transition", open && "rotate-180")}
-          />
+          <ChevronDown className={cn("h-5 w-5 text-ink-muted transition", open && "rotate-180")} />
         )}
       </button>
       {open && (
-        <div className="overflow-hidden rounded-xl hairline bg-surface/60">
-          {entries.length === 0 ? (
-            <p className="px-3 py-3 text-[12.5px] text-ink-muted">No password history.</p>
-          ) : (
-            entries.map((entry, i) => (
-              <div key={entry.id}>
-                {i > 0 && <Divider />}
-                <PasswordHistoryRow entry={entry} onDelete={onDeleteEntry} />
-              </div>
-            ))
-          )}
+        <div className="border-t border-hairline">
+          {entries.map((entry, i) => (
+            <div key={entry.id}>
+              {i > 0 && <Divider />}
+              <PasswordHistoryRow entry={entry} onDelete={onDeleteEntry} />
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -371,80 +374,125 @@ export function CustomFieldsEditor({
   };
 
   return (
-    <div>
-      <div className="mb-1.5 flex items-center justify-between">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-faint">
-          <FieldLabel label="Custom Fields" />
-        </span>
+    <div className="space-y-2.5">
+      <div className="px-1">
+        <p className="text-[13px] font-bold text-ink">Custom fields</p>
+        <p className="mt-0.5 text-[10px] font-medium text-ink-muted">
+          Add additional information to this item.
+        </p>
+      </div>
+      {fields.map((field, index) => (
+        <CustomFieldEditCard
+          key={field.id}
+          index={index}
+          field={field}
+          onChange={(patch) => updateField(field.id, patch)}
+          onRemove={() => removeField(field.id)}
+        />
+      ))}
+      <VaultDashedAddButton label="Add custom field" onClick={addField} />
+    </div>
+  );
+}
+
+function isSecretCustomField(field: CustomField) {
+  const type = (field.type || "TEXT").toUpperCase();
+  return field.isSensitive || type === "PASSWORD" || type === "SECRET";
+}
+
+function CustomFieldEditCard({
+  index,
+  field,
+  onChange,
+  onRemove,
+}: {
+  index: number;
+  field: CustomField;
+  onChange: (patch: Partial<CustomField>) => void;
+  onRemove: () => void;
+}) {
+  const [revealed, setRevealed] = useState(false);
+  const type = (field.type || "TEXT").toUpperCase();
+  const secret = isSecretCustomField(field);
+  const multiline = type === "MULTILINE";
+
+  return (
+    <div className="rounded-2xl border border-hairline bg-surface p-3">
+      <div className="mb-2.5 flex items-center justify-between">
+        <p className="text-[11px] font-bold text-ink-muted">Field {index + 1}</p>
         <button
           type="button"
-          onClick={addField}
-          className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-brand transition hover:opacity-80"
+          onClick={onRemove}
+          aria-label={`Remove field ${index + 1}`}
+          className="grid size-7 place-items-center rounded-md text-destructive transition hover:bg-destructive/10"
         >
-          <Plus className="h-3 w-3" /> Add Field
+          <Trash2 className="size-4" />
         </button>
       </div>
-      {fields.length === 0 ? (
-        <p className="rounded-xl hairline bg-surface/60 px-3 py-3 text-[12.5px] text-ink-muted">
-          No custom fields added.
-        </p>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {fields.map((field) => (
-            <div key={field.id} className="rounded-xl hairline bg-surface/60 p-3">
-              <div className="flex items-start gap-2">
-                <div className="min-w-0 flex-1 space-y-2">
-                  <input
-                    value={field.name}
-                    onChange={(e) => updateField(field.id, { name: e.target.value })}
-                    placeholder="Field name"
-                    className={editorInputClass}
-                  />
-                  <input
-                    value={field.value}
-                    onChange={(e) => updateField(field.id, { value: e.target.value })}
-                    placeholder="Field value"
-                    type={field.isSensitive ? "password" : "text"}
-                    className={cn(editorInputClass, "mono")}
-                  />
-                  <div className="flex flex-wrap items-center gap-3">
-                    <select
-                      value={(field.type || "TEXT").toUpperCase()}
-                      onChange={(e) =>
-                        updateField(field.id, { type: e.target.value as CustomFieldType })
-                      }
-                      className={cn(editorInputClass, "h-8 w-auto text-[12px]")}
-                    >
-                      {FIELD_TYPES.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] text-ink-muted">
-                      <input
-                        type="checkbox"
-                        checked={field.isSensitive}
-                        onChange={(e) => updateField(field.id, { isSensitive: e.target.checked })}
-                        className="rounded border-hairline"
-                      />
-                      Sensitive field
-                    </label>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => removeField(field.id)}
-                  aria-label="Remove field"
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-ink-muted transition hover:bg-muted hover:text-destructive"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      <div className="grid grid-cols-[minmax(0,5fr)_minmax(0,3fr)] gap-2">
+        <label className="block">
+          <span className="mb-1 block text-[10px] font-bold text-ink-muted">Label</span>
+          <input
+            value={field.name}
+            onChange={(e) => onChange({ name: e.target.value })}
+            placeholder="e.g. Customer ID"
+            className={editorInputClass}
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-[10px] font-bold text-ink-muted">Type</span>
+          <select
+            value={FIELD_TYPES.some((option) => option.value === type) ? type : "TEXT"}
+            onChange={(e) => {
+              const next = e.target.value as CustomFieldType;
+              onChange({
+                type: next,
+                isSensitive: next === "PASSWORD",
+              });
+              setRevealed(false);
+            }}
+            className={editorInputClass}
+          >
+            {FIELD_TYPES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label className="mt-2 block">
+        <span className="mb-1 block text-[10px] font-bold text-ink-muted">Value</span>
+        {multiline ? (
+          <textarea
+            value={field.value}
+            onChange={(e) => onChange({ value: e.target.value })}
+            placeholder="Enter a value"
+            rows={3}
+            className={cn(editorInputClass, "h-auto resize-none py-2.5")}
+          />
+        ) : (
+          <span className="relative block">
+            <input
+              value={field.value}
+              onChange={(e) => onChange({ value: e.target.value })}
+              placeholder="Enter a value"
+              type={secret && !revealed ? "password" : "text"}
+              className={cn(editorInputClass, secret && "pr-9")}
+            />
+            {secret ? (
+              <button
+                type="button"
+                onClick={() => setRevealed((value) => !value)}
+                aria-label={revealed ? "Hide value" : "Reveal value"}
+                className="absolute right-1.5 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-ink-faint hover:text-ink"
+              >
+                {revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+              </button>
+            ) : null}
+          </span>
+        )}
+      </label>
     </div>
   );
 }

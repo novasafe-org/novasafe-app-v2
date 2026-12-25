@@ -4,12 +4,11 @@ import {
   Copy,
   Eye,
   EyeOff,
-  ExternalLink,
   Trash2,
-  RefreshCw,
   Loader2,
   Files,
-  Globe,
+  Sparkles,
+  ChevronRight,
   Pencil,
   Check,
   ChevronDown,
@@ -58,6 +57,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { NameDialog } from "@/components/ui/name-dialog";
 import { VaultTotpRow } from "@/components/vault/VaultTotpRow";
 import { VaultAttachments } from "@/components/vault/VaultAttachments";
+import { VaultDashedAddButton } from "@/components/vault/VaultDashedAddButton";
 import { vaultCategoryFieldsFor, categoryShowsUrl } from "@/lib/vault/category-fields";
 import { FieldLabel } from "@/lib/vault/field-label-icons";
 import { isLikelyTotpSecret, normalizeTotpSecret } from "@/lib/vault/totp";
@@ -725,10 +725,6 @@ function draftsEqual(a: EditDraft, b: EditDraft): boolean {
   );
 }
 
-function FieldSep() {
-  return <div className="mx-1 h-px bg-hairline/60" aria-hidden />;
-}
-
 function Inspector({
   item,
   onUpsert,
@@ -754,6 +750,7 @@ function Inspector({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editDraft, setEditDraft] = useState<EditDraft | null>(null);
+  const [show2faEditor, setShow2faEditor] = useState(false);
   const editSnapshotRef = useRef<EditDraft | null>(null);
   const committingRef = useRef(false);
   const displayLastOpenedRef = useRef(item.lastOpenedAt);
@@ -768,6 +765,7 @@ function Inspector({
     setRevealPassword(false);
     setCustomFieldsDraft([]);
     setEditDraft(null);
+    setShow2faEditor(false);
     editSnapshotRef.current = null;
     setDeleteOpen(false);
     displayLastOpenedRef.current = item.lastOpenedAt;
@@ -806,6 +804,7 @@ function Inspector({
     const snapshot = snapshotFromItem(item);
     editSnapshotRef.current = snapshot;
     setEditDraft(snapshot);
+    setShow2faEditor(Boolean(snapshot.otpSecret.trim()));
     setEditing(true);
   }
 
@@ -901,6 +900,7 @@ function Inspector({
         onUpsert(result.item);
         setEditing(false);
         setEditDraft(null);
+        setShow2faEditor(false);
         editSnapshotRef.current = null;
         setVaultEditGuard({ dirty: false, saving: false });
         toast.success("Item updated");
@@ -977,13 +977,8 @@ function Inspector({
           <div className="min-w-0 flex-1">
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
-                {editing && draft ? (
-                  <input
-                    value={draft.title}
-                    onChange={(e) => updateDraft("title", e.target.value)}
-                    onBlur={(e) => void commitFieldOnBlur("title", e.target.value)}
-                    className="text-xl font-semibold bg-transparent outline-none w-full field border-0 shadow-none px-0 h-auto"
-                  />
+                {editing ? (
+                  <h1 className="text-xl font-semibold truncate">Edit item</h1>
                 ) : (
                   <h1 className="text-xl font-semibold truncate">{item.title}</h1>
                 )}
@@ -1051,49 +1046,164 @@ function Inspector({
 
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto no-scrollbar">
         <div className="mx-auto w-full max-w-[min(100%,36rem)] px-4 py-6 sm:px-6 md:px-8">
-          <div className="rounded-2xl border border-hairline bg-surface px-5 py-2 shadow-[var(--shadow-float)] sm:px-6">
-            {(() => {
-              const categoryFields = vaultCategoryFieldsFor(item.type);
-              const primary = categoryFields[0];
-              const secondary = categoryFields[1];
-              return (
-                <>
-                  {editing && draft ? (
-                    <Row label={primary?.label ?? "Username / Email"}>
+          {editing && draft ? (
+            <div className="space-y-4">
+              <Row label="Item name *">
+                <input
+                  value={draft.title}
+                  onChange={(e) => updateDraft("title", e.target.value)}
+                  className="field"
+                />
+              </Row>
+              {(() => {
+                const categoryFields = vaultCategoryFieldsFor(item.type);
+                const primary = categoryFields[0];
+                const secondary = categoryFields[1];
+                return (
+                  <>
+                    <Row label={primary?.label ?? "Username or email"}>
                       <input
                         value={draft.username}
                         onChange={(e) => updateDraft("username", e.target.value)}
                         className="field"
                       />
                     </Row>
-                  ) : (
-                    <ViewField
-                      label={primary?.label ?? "Username / Email"}
-                      value={item.username ?? ""}
-                      secret={Boolean(primary?.obscure)}
-                    />
-                  )}
-                  <FieldSep />
-                  {editing && draft ? (
                     <Row label={secondary?.label ?? "Password"}>
                       <input
                         value={draft.password}
                         onChange={(e) => updateDraft("password", e.target.value)}
                         className="field mono"
                       />
-                      {secondary?.showGenerator ? (
-                        <ActionBtn
-                          onClick={() => {
-                            const generated = generatePassword({ length: 20 });
-                            updateDraft("password", generated);
-                            toast.success("New password generated");
-                          }}
-                        >
-                          <RefreshCw className="size-3.5" />
-                        </ActionBtn>
-                      ) : null}
                     </Row>
-                  ) : (
+                    {secondary?.showGenerator ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const generated = generatePassword({ length: 20 });
+                          updateDraft("password", generated);
+                          toast.success("New password generated");
+                        }}
+                        className="flex w-full items-center gap-2 rounded-[13px] bg-accent px-3 py-3 text-left text-xs font-bold text-brand"
+                      >
+                        <Sparkles className="size-[18px] shrink-0" strokeWidth={1.75} />
+                        <span className="min-w-0 flex-1">Generate a strong password</span>
+                        <ChevronRight className="size-4 shrink-0" strokeWidth={1.75} />
+                      </button>
+                    ) : null}
+                  </>
+                );
+              })()}
+
+              {item.password !== undefined && canUsePasswordHistory ? (
+                <PasswordHistorySection
+                  entries={item.history}
+                  onDeleteEntry={handleDeletePasswordVersion}
+                />
+              ) : null}
+
+              {show2faEditor ? (
+                <div className="space-y-2">
+                  <Row label="2FA secret">
+                    <input
+                      value={draft.otpSecret}
+                      onChange={(e) => updateDraft("otpSecret", e.target.value)}
+                      className="field mono"
+                      placeholder="Authenticator secret"
+                    />
+                  </Row>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateDraft("otpSecret", "");
+                      setShow2faEditor(false);
+                    }}
+                    className="px-1 text-xs font-semibold text-destructive"
+                  >
+                    Remove 2FA
+                  </button>
+                </div>
+              ) : (
+                <VaultDashedAddButton label="Add 2FA" onClick={() => setShow2faEditor(true)} />
+              )}
+
+              <CustomFieldsEditor fields={customFieldsDraft} onChange={setCustomFieldsDraft} />
+
+              {categoryShowsUrl(item.type) || draft.appPackage ? (
+                <div className="rounded-2xl border border-brand/15 bg-brand/[0.06] px-0 py-2.5">
+                  <div className="px-3">
+                    <Row label="Website">
+                      <input
+                        value={draft.url}
+                        onChange={(e) => updateDraft("url", e.target.value)}
+                        className="field"
+                      />
+                    </Row>
+                  </div>
+                  <div className="my-2.5 flex items-center gap-2.5 px-3">
+                    <div className="h-px flex-1 bg-brand/20" />
+                    <span className="text-[11px] font-bold text-brand">or</span>
+                    <div className="h-px flex-1 bg-brand/20" />
+                  </div>
+                  <div className="px-3">
+                    <Row label="Linked app">
+                      <input
+                        value={draft.appPackage}
+                        onChange={(e) => updateDraft("appPackage", e.target.value)}
+                        className="field"
+                        placeholder="Android package or iOS bundle ID"
+                      />
+                    </Row>
+                    <p className="px-1 pb-1 text-[10px] font-medium text-ink-muted">
+                      Tells autofill where to offer this login, on the website or in the app.
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
+              <label className="block rounded-[13px] border border-hairline bg-surface px-3 py-3">
+                <span className="block text-[11px] font-semibold text-ink-faint">Folder</span>
+                <select
+                  value={draft.folderId}
+                  onChange={(e) => updateDraft("folderId", e.target.value)}
+                  className="mt-0.5 w-full bg-transparent text-[13px] font-semibold text-ink outline-none"
+                >
+                  <option value="">Choose a folder</option>
+                  {folders.map((folder) => (
+                    <option key={folder.id} value={folder.id}>
+                      {folder.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block px-0.5 text-[11px] font-bold text-brand">
+                  Notes <span className="font-medium text-ink-faint">Optional</span>
+                </span>
+                <textarea
+                  value={draft.notes}
+                  onChange={(e) => updateDraft("notes", e.target.value)}
+                  rows={3}
+                  className="field resize-none py-2.5"
+                  placeholder="Add details you may need later"
+                />
+              </label>
+
+              <VaultAttachments itemId={item.id} editable />
+            </div>
+          ) : (
+            <div className="space-y-1 rounded-2xl border border-hairline bg-surface px-5 py-3 shadow-[var(--shadow-float)] sm:px-6">
+              {(() => {
+                const categoryFields = vaultCategoryFieldsFor(item.type);
+                const primary = categoryFields[0];
+                const secondary = categoryFields[1];
+                return (
+                  <>
+                    <ViewField
+                      label={primary?.label ?? "Username / Email"}
+                      value={item.username ?? ""}
+                      secret={Boolean(primary?.obscure)}
+                    />
                     <ViewField
                       label={secondary?.label ?? "Password"}
                       value={item.password ?? ""}
@@ -1101,175 +1211,103 @@ function Inspector({
                       revealed={revealPassword}
                       onToggleReveal={() => setRevealPassword((v) => !v)}
                     />
-                  )}
+                  </>
+                );
+              })()}
+
+              {item.url ? (
+                <ViewField
+                  label="Website"
+                  value={item.url.replace(/^https?:\/\//, "")}
+                  onCopy={() => copy(item.url, "Website")}
+                />
+              ) : null}
+
+              {item.type === "card" && (
+                <>
+                  {item.cardNumber ? (
+                    <ViewField label="Card number" value={item.cardNumber} secret mono />
+                  ) : null}
+                  <div className="grid grid-cols-3 gap-3">
+                    {item.cardHolder ? (
+                      <ViewField label="Holder" value={item.cardHolder} compact />
+                    ) : null}
+                    {item.cardExpiry ? (
+                      <ViewField label="Expiry" value={item.cardExpiry} compact mono />
+                    ) : null}
+                    {item.cardCvv ? (
+                      <ViewField label="CVV" value={item.cardCvv} secret compact mono />
+                    ) : null}
+                  </div>
                 </>
-              );
-            })()}
+              )}
 
-            {(categoryShowsUrl(item.type) || item.url) && (
-              <>
-                <FieldSep />
-                {editing && draft ? (
-                  <Row label="Website">
-                    <input
-                      value={draft.url}
-                      onChange={(e) => updateDraft("url", e.target.value)}
-                      className="field"
-                    />
-                    <ActionBtn onClick={() => window.open(draft.url || item.url, "_blank")}>
-                      <ExternalLink className="size-3.5" />
-                    </ActionBtn>
-                  </Row>
-                ) : (
-                  <ViewField
-                    label="Website"
-                    value={(item.url ?? "").replace(/^https?:\/\//, "")}
-                    onCopy={() => copy(item.url, "Website")}
-                  />
-                )}
-              </>
-            )}
-
-            {item.type === "card" && !editing && (
-              <>
-                <ViewField label="Card number" value={item.cardNumber ?? ""} secret mono />
-                <div className="grid grid-cols-3 gap-3">
-                  <ViewField label="Holder" value={item.cardHolder ?? ""} compact />
-                  <ViewField label="Expiry" value={item.cardExpiry ?? ""} compact mono />
-                  <ViewField label="CVV" value={item.cardCvv ?? ""} secret compact mono />
+              {item.identity && (
+                <div className="grid grid-cols-2 gap-3">
+                  <ViewField label="Full name" value={item.identity.fullName} compact />
+                  <ViewField label="Number" value={item.identity.number} compact mono />
+                  <ViewField label="Country" value={item.identity.country} compact />
+                  {item.identity.expiry ? (
+                    <ViewField label="Expiry" value={item.identity.expiry} compact />
+                  ) : null}
                 </div>
-              </>
-            )}
+              )}
 
-            {item.identity && !editing && (
-              <div className="grid grid-cols-2 gap-3">
-                <ViewField label="Full name" value={item.identity.fullName} compact />
-                <ViewField label="Number" value={item.identity.number} compact mono />
-                <ViewField label="Country" value={item.identity.country} compact />
-                <ViewField label="Expiry" value={item.identity.expiry ?? ""} compact />
+              {item.appPackage ? <ViewField label="Linked app" value={item.appPackage} /> : null}
+
+              {item.otpSecret ? <VaultTotpRow secret={item.otpSecret} /> : null}
+
+              {item.customFields.length > 0 ? (
+                <div className="pt-2">
+                  <CustomFieldsSection
+                    fields={item.customFields}
+                    onDeleteField={handleDeleteCustomField}
+                  />
+                </div>
+              ) : null}
+
+              <div className="pt-2">
+                <VaultAttachments itemId={item.id} editable={false} />
               </div>
-            )}
 
-            <FieldSep />
-            {editing && draft ? (
-              <Row label="Linked app">
-                <input
-                  value={draft.appPackage}
-                  onChange={(e) => updateDraft("appPackage", e.target.value)}
-                  className="field"
-                  placeholder="Android package or iOS bundle ID"
-                />
-              </Row>
-            ) : item.appPackage ? (
-              <ViewField label="Linked app" value={item.appPackage} />
-            ) : null}
+              {item.notes?.trim() ? <ViewField label="Notes" value={item.notes} /> : null}
 
-            <FieldSep />
-            {editing && draft ? (
-              <Row label="2FA secret">
-                <input
-                  value={draft.otpSecret}
-                  onChange={(e) => updateDraft("otpSecret", e.target.value)}
-                  className="field mono"
-                  placeholder="Authenticator secret"
-                />
-              </Row>
-            ) : item.otpSecret ? (
-              <VaultTotpRow secret={item.otpSecret} />
-            ) : (
-              <ViewField label="2FA" value="Not added" mutedEmpty />
-            )}
+              {item.password !== undefined && canUsePasswordHistory ? (
+                <div className="pt-2">
+                  <PasswordHistorySection
+                    entries={item.history}
+                    onDeleteEntry={handleDeletePasswordVersion}
+                  />
+                </div>
+              ) : null}
 
-            <FieldSep />
-            {editing ? (
-              <CustomFieldsEditor fields={customFieldsDraft} onChange={setCustomFieldsDraft} />
-            ) : (
-              <CustomFieldsSection
-                fields={item.customFields}
-                onAddField={() => void toggleEditing()}
-                onDeleteField={handleDeleteCustomField}
-              />
-            )}
+              {item.password !== undefined &&
+              !canUsePasswordHistory &&
+              item.history.some((entry) => !entry.active) ? (
+                <div className="rounded-xl hairline bg-surface/60 px-3 py-3 text-xs text-ink-muted">
+                  Password history is a Pro feature.{" "}
+                  <Link to="/account/billing" className="text-brand font-medium hover:underline">
+                    Upgrade to Pro
+                  </Link>
+                </div>
+              ) : null}
 
-            {editing && draft ? (
-              <>
-                <FieldSep />
-                <Row label="Folder">
-                  <select
-                    value={draft.folderId}
-                    onChange={(e) => updateDraft("folderId", e.target.value)}
-                    className="field"
-                  >
-                    <option value="">Personal</option>
-                    {folders.map((folder) => (
-                      <option key={folder.id} value={folder.id}>
-                        {folder.name}
-                      </option>
-                    ))}
-                  </select>
-                </Row>
-              </>
-            ) : null}
+              {loadingDetails && item.history.length === 0 && item.customFields.length === 0 && (
+                <p className="text-xs text-ink-muted">Loading secure fields…</p>
+              )}
 
-            <FieldSep />
-            <VaultAttachments itemId={item.id} editable={editing} />
-
-            <FieldSep />
-            {editing && draft ? (
-              <Field label="Notes">
-                <textarea
-                  value={draft.notes}
-                  onChange={(e) => updateDraft("notes", e.target.value)}
-                  rows={3}
-                  className="field resize-none py-2.5"
-                  placeholder="Add notes…"
-                />
-              </Field>
-            ) : (
-              <ViewField
-                label="Notes"
-                value={item.notes?.trim() ? item.notes : "Add notes…"}
-                mutedEmpty
-              />
-            )}
-
-            {item.url && !editing && (
-              <div className="flex items-center gap-2 text-xs text-ink-muted">
-                <Globe className="size-3.5 shrink-0" />
-                <span className="truncate">{item.url.replace(/^https?:\/\//, "")}</span>
+              <div className="pt-3">
+                <Section title="Metadata">
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <Meta k="Created" v={formatVaultDate(item.createdAt)} />
+                    <Meta k="Modified" v={formatVaultDate(item.updatedAt)} />
+                    <Meta k="Last opened" v={formatRelativeAgo(displayLastOpenedAt)} />
+                    <Meta k="Vault" v={item.vault} />
+                  </div>
+                </Section>
               </div>
-            )}
-
-            {item.password !== undefined && canUsePasswordHistory && (
-              <PasswordHistorySection
-                entries={item.history}
-                onDeleteEntry={handleDeletePasswordVersion}
-              />
-            )}
-
-            {item.password !== undefined && !canUsePasswordHistory && (
-              <div className="rounded-xl hairline bg-surface/60 px-3 py-3 text-xs text-ink-muted">
-                Password history is a Pro feature.{" "}
-                <Link to="/account/billing" className="text-brand font-medium hover:underline">
-                  Upgrade to Pro
-                </Link>
-              </div>
-            )}
-
-            {loadingDetails && item.history.length === 0 && item.customFields.length === 0 && (
-              <p className="text-xs text-ink-muted">Loading secure fields…</p>
-            )}
-
-            <FieldSep />
-            <Section title="Metadata">
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <Meta k="Created" v={formatVaultDate(item.createdAt)} />
-                <Meta k="Modified" v={formatVaultDate(item.updatedAt)} />
-                <Meta k="Last opened" v={formatRelativeAgo(displayLastOpenedAt)} />
-                <Meta k="Vault" v={item.vault} />
-              </div>
-            </Section>
-          </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1284,7 +1322,7 @@ function Inspector({
         onConfirm={() => void handleDelete()}
       />
 
-      <style>{`.field{height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--hairline);background:var(--surface);font-size:13.5px;width:100%;max-width:28rem;outline:none}.field:focus{box-shadow:0 0 0 3px color-mix(in oklab, var(--brand) 22%, transparent);border-color:transparent}`}</style>
+      <style>{`.field{height:42px;padding:0 13px;border-radius:13px;border:1px solid var(--hairline);background:var(--surface);font-size:13px;font-weight:500;width:100%;outline:none}textarea.field{height:auto;min-height:84px}.field:focus{box-shadow:0 0 0 3px color-mix(in oklab, var(--brand) 22%, transparent);border-color:transparent}`}</style>
     </div>
   );
 }
@@ -1321,8 +1359,12 @@ function ViewField({
   };
 
   return (
-    <div className="py-3" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <div className="mb-1.5 text-xs font-medium text-brand">
+    <div
+      className="py-1.5"
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+    >
+      <div className="mb-1 text-xs font-medium text-brand">
         <FieldLabel label={label} />
       </div>
       <button
@@ -1375,32 +1417,22 @@ function ViewField({
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="py-3">
-      <div className="mb-1.5 text-xs font-medium text-brand">
+    <div>
+      <div className="mb-1 px-0.5 text-[10px] font-bold text-ink-muted">
         <FieldLabel label={label} />
       </div>
-      <div className="flex max-w-[28rem] items-center gap-2">{children}</div>
+      <div className="flex items-center gap-2">{children}</div>
     </div>
   );
 }
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="block py-3">
-      <span className="mb-1.5 block text-xs font-medium text-brand">
+    <label className="block">
+      <span className="mb-1 block px-0.5 text-[10px] font-bold text-ink-muted">
         <FieldLabel label={label} />
       </span>
       {children}
     </label>
-  );
-}
-function ActionBtn({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className="size-9 rounded-lg hairline hover:bg-muted grid place-items-center shrink-0"
-    >
-      {children}
-    </button>
   );
 }
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
