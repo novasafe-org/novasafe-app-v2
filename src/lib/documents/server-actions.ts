@@ -1,12 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import {
-  ApiError,
-  documentsApi,
-  type DocumentFolderRecord,
-  type DocumentRecord,
-} from "@/lib/api";
+import { ApiError, documentsApi, type DocumentFolderRecord, type DocumentRecord } from "@/lib/api";
 import { readSessionToken } from "@/lib/auth/session.server";
 import {
   DOCUMENT_MAX_BYTES,
@@ -14,6 +9,7 @@ import {
   mimeFromExtension,
   validateDocumentFile,
 } from "@/lib/documents/upload-guards";
+import { loadAuthorizedDocumentBytes } from "@/lib/documents/download.server";
 
 function requireToken(): string {
   const token = readSessionToken();
@@ -58,7 +54,12 @@ export type ClientFolder = DocumentFolderRecord;
 export type DocumentsListResult = {
   documents: ClientDocument[];
   folders: ClientFolder[];
+  hasMore: boolean;
+  nextOffset: number;
 };
+
+const DOCUMENTS_PAGE_SIZE = 200;
+const DOCUMENTS_LOAD_CAP = 2000;
 
 function toClientDoc(doc: DocumentRecord): ClientDocument {
   return {
@@ -72,20 +73,47 @@ function toClientDoc(doc: DocumentRecord): ClientDocument {
   };
 }
 
-export const listDocumentsWorkspaceAction = createServerFn({ method: "GET" }).handler(
-  async (): Promise<DocumentsListResult> => {
+export const listDocumentsWorkspaceAction = createServerFn({ method: "GET" })
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        offset: z.number().int().nonnegative().optional(),
+      })
+      .optional()
+      .parse(input ?? {}),
+  )
+  .handler(async ({ data }): Promise<DocumentsListResult> => {
     const token = requireToken();
-    const [listed, foldersRes] = await Promise.all([
-      documentsApi.list(token),
-      documentsApi.listFolders(token, { all: true }),
-    ]);
+    const startOffset = data?.offset ?? 0;
+    const documents: ClientDocument[] = [];
+    let offset = startOffset;
+    let hasMore = false;
+
+    while (documents.length < DOCUMENTS_LOAD_CAP) {
+      const listed = await documentsApi.list(token, {
+        limit: DOCUMENTS_PAGE_SIZE,
+        offset,
+      });
+      const page = listed.documents ?? [];
+      documents.push(...page.map(toClientDoc));
+      offset += page.length;
+      if (page.length < DOCUMENTS_PAGE_SIZE) {
+        hasMore = false;
+        break;
+      }
+      hasMore = true;
+    }
+
     // Intentionally drop `nas` — accessToken must never reach the browser.
+    const foldersRes =
+      startOffset === 0 ? await documentsApi.listFolders(token, { all: true }) : { data: [] };
     return {
-      documents: (listed.documents ?? []).map(toClientDoc),
+      documents,
       folders: foldersRes.data ?? [],
+      hasMore,
+      nextOffset: offset,
     };
-  },
-);
+  });
 
 export const listDocumentsInFolderAction = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
@@ -201,9 +229,7 @@ export const uploadDocumentAction = createServerFn({ method: "POST" })
 
     const binary = Buffer.from(data.base64, "base64");
     const mime =
-      data.mimeType ||
-      mimeFromExtension(extensionOf(data.filename)) ||
-      "application/octet-stream";
+      data.mimeType || mimeFromExtension(extensionOf(data.filename)) || "application/octet-stream";
 
     const validationError = validateDocumentFile({
       name: data.filename,
@@ -213,10 +239,7 @@ export const uploadDocumentAction = createServerFn({ method: "POST" })
       throw new ApiError(validationError, 400, "DOCUMENT_INVALID_UPLOAD");
     }
 
-    const title =
-      data.title?.trim() ||
-      data.filename.replace(/\.[^.]+$/, "") ||
-      data.filename;
+    const title = data.title?.trim() || data.filename.replace(/\.[^.]+$/, "") || data.filename;
     const uploaded = await documentsApi.upload(token, {
       file: new File([binary], data.filename, { type: mime }),
       filename: data.filename,
@@ -234,55 +257,11 @@ export const uploadDocumentAction = createServerFn({ method: "POST" })
 export const downloadDocumentAction = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ id: z.string().min(1) }).parse(input))
   .handler(async ({ data }) => {
-    const token = requireToken();
-
-    let storageKey: string | null = null;
-    let title = "document";
-    try {
-      const detail = await documentsApi.get(token, data.id);
-      storageKey = detail.data?.storageKey ?? null;
-      title = detail.data?.title || title;
-    } catch {
-      // Continue — proxy may still work.
-    }
-
-    const listed = await documentsApi.list(token);
-    const nas = listed.nas;
-
-    if (nas && storageKey) {
-      try {
-        const file = await documentsApi.downloadFromNas(nas, storageKey);
-        return {
-          base64: Buffer.from(file.bytes).toString("base64"),
-          contentType: file.contentType,
-          filename: title,
-        };
-      } catch (err) {
-        if (err instanceof ApiError && err.code === "NAS_UNAUTHORIZED") {
-          const refreshed = await documentsApi.list(token);
-          if (refreshed.nas) {
-            try {
-              const file = await documentsApi.downloadFromNas(
-                refreshed.nas,
-                storageKey,
-              );
-              return {
-                base64: Buffer.from(file.bytes).toString("base64"),
-                contentType: file.contentType,
-                filename: title,
-              };
-            } catch {
-              // Fall through to proxy.
-            }
-          }
-        }
-      }
-    }
-
-    const proxied = await documentsApi.downloadViaProxy(token, data.id);
+    const file = await loadAuthorizedDocumentBytes(data.id);
     return {
-      base64: Buffer.from(proxied.bytes).toString("base64"),
-      contentType: proxied.contentType,
-      filename: proxied.filename || title,
+      base64: Buffer.from(file.bytes).toString("base64"),
+      contentType: file.contentType,
+      filename: file.filename,
+      sizeBytes: file.sizeBytes,
     };
   });

@@ -32,7 +32,7 @@ export function ShareModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-4 bg-ink/30 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-[80] grid place-items-center p-4 bg-ink/30 backdrop-blur-sm animate-fade-in">
       <div className="w-full max-w-md glass-strong rounded-2xl shadow-float overflow-hidden animate-scale-in">
         <div className="flex items-center justify-between px-5 py-3 border-b border-hairline">
           <div>

@@ -11,6 +11,9 @@ import {
 } from "@/lib/auth";
 import { clearAuthGateCache } from "@/lib/auth/session-gate";
 import { clearVaultSessionData } from "@/lib/vault-store";
+import { clearPageVisits } from "@/lib/page-visit";
+import { resetAppShellPrefetch } from "@/lib/prefetch/app-shell-prefetch";
+import { useQueryClient } from "@tanstack/react-query";
 import { buildLoginUrl } from "@/config";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +26,7 @@ import { cn } from "@/lib/utils";
  * the auth project's `/login`.
  */
 export function UserMenu() {
+  const queryClient = useQueryClient();
   const [session, setSession] = useState<ClientSession | null>(() => getClientSession());
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -54,6 +58,9 @@ export function UserMenu() {
       clearAuthGateCache();
       clearVaultSessionData();
       clearClientSession();
+      clearPageVisits();
+      resetAppShellPrefetch();
+      queryClient.clear();
       window.location.assign(buildLoginUrl());
     }
   }

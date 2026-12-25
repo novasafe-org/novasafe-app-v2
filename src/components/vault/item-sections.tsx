@@ -44,9 +44,13 @@ const editorInputClass =
 
 const FIELD_TYPES: { value: CustomFieldType; label: string }[] = [
   { value: "TEXT", label: "Text" },
-  { value: "PASSWORD", label: "Password" },
+  { value: "PASSWORD", label: "Secret" },
   { value: "URL", label: "URL" },
   { value: "EMAIL", label: "Email" },
+  { value: "PHONE", label: "Phone" },
+  { value: "NUMBER", label: "Number" },
+  { value: "MULTILINE", label: "Multiline" },
+  { value: "DATE", label: "Date" },
 ];
 
 const SectionShell = ({
@@ -138,42 +142,46 @@ function CustomFieldRow({
 
   if (field.isSensitive || fieldType === "PASSWORD") {
     return (
-      <div className="px-3 py-2.5">
+      <div className="group px-3 py-2.5">
         <div className="flex items-start justify-between gap-2">
-          <p className="text-[11px] text-ink-muted">{field.name}</p>
-          {onDelete && (
-            <button
-              type="button"
-              onClick={() => {
-                if (confirm(`Delete "${field.name}"?`)) onDelete(field.id);
-              }}
-              aria-label="Delete field"
-              className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-muted transition hover:bg-muted hover:text-destructive"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          )}
+          <p className="text-[11px] font-medium text-brand">{field.name}</p>
         </div>
         <div className="mt-1 flex items-center gap-2">
           <p className="min-w-0 flex-1 truncate font-mono text-[13px] font-medium tracking-wide">
             {revealed ? field.value : "••••••••••••••••"}
           </p>
-          <button
-            type="button"
-            onClick={() => setRevealed((r) => !r)}
-            className="inline-flex items-center gap-1 rounded-md border border-hairline px-2 py-1 text-[11px] font-semibold text-ink transition hover:bg-muted"
-          >
-            {revealed ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-            {revealed ? "Hide" : "Reveal"}
-          </button>
-          <button
-            type="button"
-            onClick={() => copy(field.value, copyKey, field.name)}
-            className="inline-flex items-center gap-1 rounded-md border border-hairline px-2 py-1 text-[11px] font-semibold text-ink transition hover:bg-muted"
-          >
-            {copied === copyKey ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
-            Copy
-          </button>
+          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+            <button
+              type="button"
+              onClick={() => setRevealed((r) => !r)}
+              aria-label={revealed ? "Hide value" : "Reveal value"}
+              className="grid size-8 place-items-center rounded-lg text-ink-muted hover:bg-muted"
+            >
+              {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => copy(field.value, copyKey, field.name)}
+              aria-label={`Copy ${field.name}`}
+              className="grid size-8 place-items-center rounded-lg text-ink-muted hover:bg-muted"
+            >
+              {copied === copyKey ? (
+                <Check className="h-3.5 w-3.5 text-success" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+            </button>
+            {onDelete && (
+              <button
+                type="button"
+                onClick={() => onDelete(field.id)}
+                aria-label="Delete field"
+                className="grid size-8 place-items-center rounded-lg text-ink-muted hover:bg-muted hover:text-destructive"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -182,15 +190,15 @@ function CustomFieldRow({
   return (
     <div className="group flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-muted/40">
       <div className="min-w-0 flex-1">
-        <p className="text-[11px] text-ink-muted">{field.name}</p>
+        <p className="text-[11px] font-medium text-brand">{field.name}</p>
         <p className="mt-0.5 truncate text-[13.5px] font-medium">{field.value}</p>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
         {isUrl && (
           <button
             type="button"
             onClick={() => window.open(field.value, "_blank", "noopener,noreferrer")}
-            className="grid h-7 w-7 place-items-center rounded-md text-ink-muted transition hover:bg-muted hover:text-brand"
+            className="grid size-8 place-items-center rounded-lg text-ink-muted transition hover:bg-muted hover:text-brand"
             aria-label="Open link"
           >
             <ExternalLink className="h-3.5 w-3.5" />
@@ -199,7 +207,7 @@ function CustomFieldRow({
         <button
           type="button"
           onClick={() => copy(field.value, copyKey, field.name)}
-          className="grid h-7 w-7 place-items-center rounded-md text-ink-muted transition hover:bg-muted hover:text-ink"
+          className="grid size-8 place-items-center rounded-lg text-ink-muted transition hover:bg-muted hover:text-ink"
           aria-label={`Copy ${field.name}`}
         >
           {copied === copyKey ? (
@@ -211,11 +219,9 @@ function CustomFieldRow({
         {onDelete && (
           <button
             type="button"
-            onClick={() => {
-              if (confirm(`Delete "${field.name}"?`)) onDelete(field.id);
-            }}
+            onClick={() => onDelete(field.id)}
             aria-label="Delete field"
-            className="grid h-7 w-7 place-items-center rounded-md text-ink-muted opacity-0 transition group-hover:opacity-100 hover:text-destructive"
+            className="grid size-8 place-items-center rounded-lg text-ink-muted transition hover:bg-muted hover:text-destructive"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -289,41 +295,45 @@ function PasswordHistoryRow({
   const copyKey = `ph-${entry.id}`;
 
   return (
-    <div className="px-3 py-2.5">
+    <div className="group px-3 py-2.5">
       <div className="flex items-start justify-between gap-2">
-        <p className="text-[11px] text-ink-muted">Created on {formatHistoryDate(entry.createdAt)}</p>
+        <p className="text-[11px] font-medium text-brand">
+          Created on {formatHistoryDate(entry.createdAt)}
+        </p>
         <StatusBadge active={entry.active} />
       </div>
       <p className="mt-1.5 font-mono text-[13px] tracking-wide">
         {revealed ? entry.password : "•••••••••••••••"}
       </p>
-      <div className="mt-2 flex items-center gap-1.5">
+      <div className="mt-2 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
         <button
           type="button"
           onClick={() => setRevealed((r) => !r)}
-          className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface px-2 py-1 text-[11px] font-semibold transition hover:bg-muted"
+          aria-label={revealed ? "Hide password" : "Reveal password"}
+          className="grid size-8 place-items-center rounded-lg text-ink-muted hover:bg-muted"
         >
-          {revealed ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-          {revealed ? "Hide" : "Reveal"}
+          {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
         </button>
         <button
           type="button"
           onClick={() => copy(entry.password, copyKey, "Password")}
-          className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface px-2 py-1 text-[11px] font-semibold transition hover:bg-muted"
+          aria-label="Copy password"
+          className="grid size-8 place-items-center rounded-lg text-ink-muted hover:bg-muted"
         >
-          {copied === copyKey ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
-          Copy
+          {copied === copyKey ? (
+            <Check className="h-3.5 w-3.5 text-success" />
+          ) : (
+            <Copy className="h-3.5 w-3.5" />
+          )}
         </button>
         {!entry.active && onDelete && (
           <button
             type="button"
-            onClick={() => {
-              if (confirm("Delete this password version?")) onDelete(entry.id);
-            }}
-            className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface px-2 py-1 text-[11px] font-semibold text-destructive transition hover:bg-destructive/10"
+            onClick={() => onDelete(entry.id)}
+            aria-label="Delete password version"
+            className="grid size-8 place-items-center rounded-lg text-ink-muted hover:bg-muted hover:text-destructive"
           >
-            <Trash2 className="h-3 w-3" />
-            Delete
+            <Trash2 className="h-3.5 w-3.5" />
           </button>
         )}
       </div>

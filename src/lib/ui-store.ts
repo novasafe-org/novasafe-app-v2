@@ -54,7 +54,7 @@ export const useUI = create<UIState>()(
       openShare: (title) => set({ shareOpen: true, shareTarget: title }),
       closeShare: () => set({ shareOpen: false, shareTarget: null }),
 
-      primarySidebarMode: "expanded",
+      primarySidebarMode: "icons",
       setPrimarySidebarMode: (mode) => set({ primarySidebarMode: mode }),
       togglePrimarySidebar: () => {
         const mode = get().primarySidebarMode;
@@ -65,16 +65,17 @@ export const useUI = create<UIState>()(
       setVaultPanelOpen: (open) => set({ vaultPanelOpen: open }),
       toggleVaultPanel: () => set((s) => ({ vaultPanelOpen: !s.vaultPanelOpen })),
       vaultPanelWidth: VAULT_PANEL_DEFAULT,
-      setVaultPanelWidth: (width) =>
-        set({ vaultPanelWidth: clampVaultPanelWidth(width) }),
+      setVaultPanelWidth: (width) => set({ vaultPanelWidth: clampVaultPanelWidth(width) }),
     }),
     {
       name: "novasafe-ui-v1",
       partialize: (s) => ({
-        primarySidebarMode: s.primarySidebarMode,
         vaultPanelOpen: s.vaultPanelOpen,
         vaultPanelWidth: s.vaultPanelWidth,
       }),
+      onRehydrateStorage: () => (state) => {
+        if (state) state.primarySidebarMode = "icons";
+      },
     },
   ),
 );

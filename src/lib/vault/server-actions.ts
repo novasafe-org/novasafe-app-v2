@@ -10,6 +10,7 @@ import {
   type CoreVaultItem,
   type CustomFieldPayload,
   type VaultFolderRecord,
+  type VaultItemAttachment,
 } from "@/lib/api";
 import type { CustomField, ItemType, VaultItem } from "@/lib/vault-types";
 import { toOptionalTimestamp } from "@/lib/vault-dates";
@@ -36,7 +37,13 @@ function toItemType(raw: string | undefined): ItemType {
     "document",
     "license",
     "database",
+    "bank_account",
+    "email_account",
+    "passport",
   ];
+  if (value === "api") return "apikey";
+  if (value === "ssh_key") return "ssh";
+  if (value === "software_license") return "license";
   return valid.includes(value as ItemType) ? (value as ItemType) : "password";
 }
 
@@ -95,6 +102,8 @@ export function mapCoreItem(item: CoreVaultItem): VaultItem {
     cardExpiry: item.cardExpiry,
     cardCvv: item.cardCvv,
     breached: item.breached,
+    otpSecret: item.mfaSecret ? String(item.mfaSecret) : undefined,
+    appPackage: item.appPackage ? String(item.appPackage) : undefined,
   };
 }
 
@@ -257,6 +266,9 @@ const patchItemSchema = z.object({
   cardHolder: z.string().optional(),
   cardExpiry: z.string().optional(),
   cardCvv: z.string().optional(),
+  folderId: z.string().nullable().optional(),
+  mfaSecret: z.string().nullable().optional(),
+  appPackage: z.string().nullable().optional(),
 });
 
 export const patchVaultItemAction = createServerFn({ method: "POST" })
@@ -276,6 +288,9 @@ export const patchVaultItemAction = createServerFn({ method: "POST" })
     if (data.cardHolder !== undefined) payload.cardHolder = data.cardHolder;
     if (data.cardExpiry !== undefined) payload.cardExpiry = data.cardExpiry;
     if (data.cardCvv !== undefined) payload.cardCvv = data.cardCvv;
+    if (data.folderId !== undefined) payload.folderId = data.folderId;
+    if (data.mfaSecret !== undefined) payload.mfaSecret = data.mfaSecret;
+    if (data.appPackage !== undefined) payload.appPackage = data.appPackage;
 
     const response = await vaultApi.updateItem(token, data.id, payload);
 
@@ -304,12 +319,7 @@ export const syncCustomFieldsAction = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => syncCustomFieldsSchema.parse(input))
   .handler(async ({ data }): Promise<{ item: VaultItem }> => {
     const token = requireToken();
-    const item = await syncCustomFieldsInternal(
-      token,
-      data.itemId,
-      data.previous,
-      data.next,
-    );
+    const item = await syncCustomFieldsInternal(token, data.itemId, data.previous, data.next);
     return { item };
   });
 
@@ -347,6 +357,9 @@ const createItemSchema = z.object({
   url: z.string().optional(),
   notes: z.string().optional(),
   customFields: z.array(customFieldInputSchema).optional(),
+  folderId: z.string().nullable().optional(),
+  mfaSecret: z.string().optional(),
+  appPackage: z.string().optional(),
 });
 
 export const createVaultItemAction = createServerFn({ method: "POST" })
@@ -364,6 +377,9 @@ export const createVaultItemAction = createServerFn({ method: "POST" })
       notes: data.notes,
       tags: [],
       isFavorite: false,
+      folderId: data.folderId ?? undefined,
+      mfaSecret: data.mfaSecret,
+      appPackage: data.appPackage,
     });
 
     const created = mapCoreItem(response.data);
@@ -383,6 +399,54 @@ export const deleteVaultItemAction = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ status: "ok" }> => {
     const token = requireToken();
     await vaultApi.deleteItem(token, data.id);
+    return { status: "ok" };
+  });
+
+const attachmentItemSchema = z.object({ itemId: z.string().min(1) });
+
+export const listVaultAttachmentsAction = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => attachmentItemSchema.parse(input))
+  .handler(async ({ data }): Promise<{ attachments: VaultItemAttachment[] }> => {
+    const token = requireToken();
+    const response = await vaultApi.listAttachments(token, data.itemId);
+    return { attachments: response.data ?? [] };
+  });
+
+const uploadAttachmentSchema = z.object({
+  itemId: z.string().min(1),
+  filename: z.string().min(1).max(255),
+  mimeType: z.string().optional(),
+  base64: z.string().min(1),
+});
+
+export const uploadVaultAttachmentAction = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => uploadAttachmentSchema.parse(input))
+  .handler(async ({ data }): Promise<{ attachment: VaultItemAttachment }> => {
+    const token = requireToken();
+    const binary = Buffer.from(data.base64, "base64");
+    if (binary.length > 5 * 1024 * 1024) {
+      throw new ApiError("Attachments must be 5 MB or smaller.", 400, "ATTACHMENT_TOO_LARGE");
+    }
+    const response = await vaultApi.uploadAttachment(token, data.itemId, {
+      file: new File([binary], data.filename, {
+        type: data.mimeType || "application/octet-stream",
+      }),
+      filename: data.filename,
+      mimeType: data.mimeType || "application/octet-stream",
+    });
+    return { attachment: response.data };
+  });
+
+const deleteAttachmentSchema = z.object({
+  itemId: z.string().min(1),
+  attachmentId: z.string().min(1),
+});
+
+export const deleteVaultAttachmentAction = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => deleteAttachmentSchema.parse(input))
+  .handler(async ({ data }): Promise<{ status: "ok" }> => {
+    const token = requireToken();
+    await vaultApi.deleteAttachment(token, data.itemId, data.attachmentId);
     return { status: "ok" };
   });
 

@@ -5,7 +5,6 @@ import {
   Eye,
   EyeOff,
   ExternalLink,
-  Archive,
   Trash2,
   RefreshCw,
   Loader2,
@@ -51,13 +50,21 @@ import {
 } from "@/components/vault/item-sections";
 import type { CustomField } from "@/lib/vault-types";
 import { ItemFavicon } from "@/components/vault/ItemFavicon";
-import {
-  formatRelativeAgo,
-  formatVaultDate,
-  groupVaultItemsByMonth,
-} from "@/lib/vault-dates";
+import { formatRelativeAgo, formatVaultDate, groupVaultItemsByMonth } from "@/lib/vault-dates";
 import { useEntitlements } from "@/lib/billing/use-entitlements";
-import { Link } from "@tanstack/react-router";
+import { Link, useBlocker } from "@tanstack/react-router";
+import { useFirstVisitSkeleton } from "@/hooks/use-first-visit-skeleton";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { NameDialog } from "@/components/ui/name-dialog";
+import { VaultTotpRow } from "@/components/vault/VaultTotpRow";
+import { VaultAttachments } from "@/components/vault/VaultAttachments";
+import { vaultCategoryFieldsFor, categoryShowsUrl } from "@/lib/vault/category-fields";
+import { isLikelyTotpSecret, normalizeTotpSecret } from "@/lib/vault/totp";
+import {
+  setVaultEditGuard,
+  subscribeVaultEditGuard,
+  vaultEditBlocksNavigation,
+} from "@/lib/vault/edit-guard";
 
 const VAULT_ITEMS_QUERY_KEY = ["vault", "items"] as const;
 const VAULT_FOLDERS_QUERY_KEY = ["vault", "folders"] as const;
@@ -94,6 +101,9 @@ export function VaultPage({ filter }: VaultPageProps) {
   const queryClient = useQueryClient();
   const query = useUI((s) => s.query);
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
+  const [createFolderOpen, setCreateFolderOpen] = useState(false);
+  const [selectGuardOpen, setSelectGuardOpen] = useState(false);
+  const pendingSelectRef = useRef<string | null>(null);
 
   const foldersQuery = useQuery({
     queryKey: VAULT_FOLDERS_QUERY_KEY,
@@ -142,13 +152,11 @@ export function VaultPage({ filter }: VaultPageProps) {
 
   useEffect(() => {
     if (!itemsQuery.error) return;
-    console.error("[VaultPage] failed loading items", itemsQuery.error);
     toast.error("Could not load vault items from server.");
   }, [itemsQuery.error]);
 
   useEffect(() => {
     if (!foldersQuery.error) return;
-    console.error("[VaultPage] failed loading folders", foldersQuery.error);
     toast.error("Could not load vault folders from server.");
   }, [foldersQuery.error]);
 
@@ -185,11 +193,48 @@ export function VaultPage({ filter }: VaultPageProps) {
     return scopedItems.find((i) => i.id === selectedId) ?? null;
   }, [selectedId, scopedItems]);
   const loadingInitialData =
-    (!itemsQuery.data && itemsQuery.isFetching) ||
-    (!foldersQuery.data && foldersQuery.isFetching);
+    (!itemsQuery.data && itemsQuery.isFetching) || (!foldersQuery.data && foldersQuery.isFetching);
+  const firstVisitSkeleton = useFirstVisitSkeleton(
+    "vault",
+    Boolean(itemsQuery.data) && Boolean(foldersQuery.data),
+  );
+  const [, setGuardTick] = useState(0);
+  useEffect(() => subscribeVaultEditGuard(() => setGuardTick((n) => n + 1)), []);
+  const historyBlocker = useBlocker({
+    shouldBlockFn: () => vaultEditBlocksNavigation(),
+    enableBeforeUnload: false,
+    withResolver: true,
+  });
 
-  if (loadingInitialData) {
+  useEffect(() => {
+    return () => setVaultEditGuard({ dirty: false, saving: false });
+  }, []);
+
+  if ((loadingInitialData || firstVisitSkeleton) && !itemsQuery.isError && !foldersQuery.isError) {
     return <VaultLoadingSkeleton />;
+  }
+
+  if ((itemsQuery.isError && !itemsQuery.data) || (foldersQuery.isError && !foldersQuery.data)) {
+    return (
+      <div className="grid h-full place-items-center px-6 text-center">
+        <div className="max-w-sm space-y-3">
+          <p className="text-sm font-semibold text-ink">Could not load vault</p>
+          <p className="text-xs text-ink-muted">
+            {toActionMessage(itemsQuery.error ?? foldersQuery.error)}
+          </p>
+          <button
+            type="button"
+            className="inline-flex h-9 items-center rounded-lg bg-brand px-3 text-sm font-medium text-brand-foreground"
+            onClick={() => {
+              void itemsQuery.refetch();
+              void foldersQuery.refetch();
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -201,19 +246,16 @@ export function VaultPage({ filter }: VaultPageProps) {
           folders={folderRows}
           activeFolderId={activeFolderId}
           onSelectFolder={setActiveFolderId}
-          onCreateVault={async () => {
-            const name = window.prompt("New vault name");
-            const trimmed = name?.trim();
-            if (!trimmed) return;
-            try {
-              await createFolderMutation.mutateAsync(trimmed);
-              toast.success("Vault folder created");
-            } catch (err) {
-              toast.error(toActionMessage(err));
-            }
-          }}
+          onCreateVault={() => setCreateFolderOpen(true)}
           selectedId={selectedId}
-          onSelect={(id) => setSelected(id)}
+          onSelect={(id) => {
+            if (id !== selectedId && vaultEditBlocksNavigation()) {
+              pendingSelectRef.current = id;
+              setSelectGuardOpen(true);
+              return;
+            }
+            setSelected(id);
+          }}
           onToggleFavorite={async (item) => {
             const next = !item.favorite;
             upsertItem({ ...item, favorite: next });
@@ -237,19 +279,66 @@ export function VaultPage({ filter }: VaultPageProps) {
         <Inspector
           item={selected}
           onUpsert={(item) =>
-            upsertItem(
-              applyFolderLabels([item], foldersQuery.data?.folders ?? [])[0] ?? item,
-            )
+            upsertItem(applyFolderLabels([item], foldersQuery.data?.folders ?? [])[0] ?? item)
           }
           onDelete={deleteLocalItem}
           onPatch={async (id, patch) => {
             return patchMutation.mutateAsync({ id, patch });
           }}
+          folders={foldersQuery.data?.folders ?? []}
           onDeleteRemote={async (id) => deleteMutation.mutateAsync(id)}
         />
       ) : (
         <EmptyInspector />
       )}
+      <NameDialog
+        open={createFolderOpen}
+        title="New vault"
+        description="Give this vault a name."
+        confirmLabel="Create"
+        busy={createFolderMutation.isPending}
+        onOpenChange={setCreateFolderOpen}
+        onConfirm={async (name) => {
+          try {
+            await createFolderMutation.mutateAsync(name);
+            toast.success("Vault folder created");
+            setCreateFolderOpen(false);
+          } catch (err) {
+            toast.error(toActionMessage(err));
+          }
+        }}
+      />
+      <ConfirmDialog
+        open={selectGuardOpen}
+        title="Unsaved changes"
+        description="You have unsaved edits on this vault item. Keep editing, or discard the changes."
+        cancelLabel="Keep editing"
+        confirmLabel="Discard"
+        destructive
+        onOpenChange={setSelectGuardOpen}
+        onConfirm={() => {
+          setVaultEditGuard({ dirty: false });
+          const next = pendingSelectRef.current;
+          pendingSelectRef.current = null;
+          setSelectGuardOpen(false);
+          if (next) setSelected(next);
+        }}
+      />
+      <ConfirmDialog
+        open={historyBlocker.status === "blocked"}
+        title="Unsaved changes"
+        description="You have unsaved edits on this vault item. Keep editing, or discard the changes and leave."
+        cancelLabel="Keep editing"
+        confirmLabel="Discard"
+        destructive
+        onOpenChange={(next) => {
+          if (!next && historyBlocker.status === "blocked") historyBlocker.reset();
+        }}
+        onConfirm={() => {
+          setVaultEditGuard({ dirty: false });
+          if (historyBlocker.status === "blocked") historyBlocker.proceed();
+        }}
+      />
     </WorkspaceLayout>
   );
 }
@@ -329,30 +418,30 @@ function VaultSidebarList({
 
   return (
     <div className={cn("pb-3 pt-3", sidebarCollapsed ? "px-0" : "px-2")}>
-        <button
-          type="button"
-          onClick={() => onSelectFolder(null)}
-          title="All Items"
-          className={cn(
-            "mb-3",
-            sidebarStripRowClass({
-              collapsed: sidebarCollapsed,
-              active: activeFolderId == null,
-              tone: "vault",
-            }),
-            !sidebarCollapsed && "gap-2.5 py-2.5",
-          )}
-        >
-          <Files className="size-4 shrink-0 flex-none text-ink-muted" strokeWidth={1.75} />
-          {!sidebarCollapsed ? (
-            <>
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">All Items</span>
-              <span className="text-xs tabular-nums text-ink-faint">{allItemCount}</span>
-            </>
-          ) : null}
-        </button>
-
+      <button
+        type="button"
+        onClick={() => onSelectFolder(null)}
+        title="All Items"
+        className={cn(
+          "mb-3",
+          sidebarStripRowClass({
+            collapsed: sidebarCollapsed,
+            active: activeFolderId == null,
+            tone: "vault",
+          }),
+          !sidebarCollapsed && "gap-2.5 py-2.5",
+        )}
+      >
+        <Files className="size-4 shrink-0 flex-none text-ink-muted" strokeWidth={1.75} />
         {!sidebarCollapsed ? (
+          <>
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">All Items</span>
+            <span className="text-xs tabular-nums text-ink-faint">{allItemCount}</span>
+          </>
+        ) : null}
+      </button>
+
+      {!sidebarCollapsed ? (
         <div className="mb-4">
           <div className="mb-1.5 flex items-center justify-between px-2.5">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
@@ -386,9 +475,7 @@ function VaultSidebarList({
               <div
                 className={cn(
                   "grid transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none",
-                  foldersExpanded
-                    ? "grid-rows-[1fr] opacity-100"
-                    : "grid-rows-[0fr] opacity-0",
+                  foldersExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
                 )}
               >
                 <ul className="min-h-0 overflow-hidden space-y-0.5">
@@ -421,9 +508,9 @@ function VaultSidebarList({
             </>
           ) : null}
         </div>
-        ) : null}
+      ) : null}
 
-        {!sidebarCollapsed ? (
+      {!sidebarCollapsed ? (
         <div className="mb-1.5 flex items-center justify-between px-2.5">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
             Vault Items
@@ -432,91 +519,91 @@ function VaultSidebarList({
             <SlidersHorizontal className="size-3.5" strokeWidth={1.75} />
           </span>
         </div>
-        ) : null}
+      ) : null}
 
-        {items.length === 0 && (
-          <div className="text-center py-12 text-sm text-ink-muted">No items match</div>
-        )}
-        <ul className={cn(sidebarCollapsed ? "space-y-1" : "space-y-3")}>
-          {monthGroups.map((group) => (
-            <li key={group.key}>
-              {!sidebarCollapsed ? (
-                <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
-                  {group.label}
-                </div>
-              ) : null}
-              <ul className="space-y-1">
-                {group.items.map((it) => {
-                  const active = it.id === selectedId;
-                  return (
-                    <li key={it.id}>
-                      <button
-                        type="button"
-                        onClick={() => onSelect(it.id)}
-                        title={it.title}
-                        aria-label={sidebarCollapsed ? it.title : undefined}
-                        className={sidebarStripRowClass({
-                          collapsed: sidebarCollapsed,
-                          active,
-                          tone: "vault",
-                        })}
-                      >
-                        {active && !sidebarCollapsed ? (
-                          <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-brand" />
-                        ) : null}
-                        <span className="relative z-[1] flex size-7 shrink-0 items-center justify-center">
-                          <ItemFavicon item={it} size={28} />
-                        </span>
-                        {!sidebarCollapsed ? (
-                          <>
-                            <span className="min-w-0 flex-1">
-                              <span className="flex items-center gap-1.5">
-                                <span className="truncate text-sm font-medium">{it.title}</span>
-                                {it.breached ? (
-                                  <span
-                                    className="size-1.5 shrink-0 rounded-full bg-destructive"
-                                    title="Breach detected"
-                                  />
-                                ) : null}
-                              </span>
-                              <span className="block truncate text-xs text-ink-muted">
-                                {it.username || it.domain || it.vault}
-                              </span>
+      {items.length === 0 && (
+        <div className="text-center py-12 text-sm text-ink-muted">No items match</div>
+      )}
+      <ul className={cn(sidebarCollapsed ? "space-y-1" : "space-y-3")}>
+        {monthGroups.map((group) => (
+          <li key={group.key}>
+            {!sidebarCollapsed ? (
+              <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+                {group.label}
+              </div>
+            ) : null}
+            <ul className="space-y-1">
+              {group.items.map((it) => {
+                const active = it.id === selectedId;
+                return (
+                  <li key={it.id}>
+                    <button
+                      type="button"
+                      onClick={() => onSelect(it.id)}
+                      title={it.title}
+                      aria-label={sidebarCollapsed ? it.title : undefined}
+                      className={sidebarStripRowClass({
+                        collapsed: sidebarCollapsed,
+                        active,
+                        tone: "vault",
+                      })}
+                    >
+                      {active && !sidebarCollapsed ? (
+                        <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-brand" />
+                      ) : null}
+                      <span className="relative z-[1] flex size-7 shrink-0 items-center justify-center">
+                        <ItemFavicon item={it} size={28} />
+                      </span>
+                      {!sidebarCollapsed ? (
+                        <>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-1.5">
+                              <span className="truncate text-sm font-medium">{it.title}</span>
+                              {it.breached ? (
+                                <span
+                                  className="size-1.5 shrink-0 rounded-full bg-destructive"
+                                  title="Breach detected"
+                                />
+                              ) : null}
                             </span>
-                            <span
-                              role="button"
-                              tabIndex={0}
-                              onClick={(e) => {
+                            <span className="block truncate text-xs text-ink-muted">
+                              {it.username || it.domain || it.vault}
+                            </span>
+                          </span>
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleFavorite(it);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
                                 e.stopPropagation();
                                 onToggleFavorite(it);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" || e.key === " ") {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  onToggleFavorite(it);
-                                }
-                              }}
-                              className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-faint hover:text-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"
-                              aria-label={it.favorite ? "Remove favourite" : "Favourite"}
-                            >
-                              <Star
-                                className={cn(
-                                  "size-3.5",
-                                  it.favorite ? "fill-warning text-warning" : "",
-                                )}
-                              />
-                            </span>
-                          </>
-                        ) : null}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </li>
-          ))}
-        </ul>
+                              }
+                            }}
+                            className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-faint hover:text-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"
+                            aria-label={it.favorite ? "Remove favourite" : "Favourite"}
+                          >
+                            <Star
+                              className={cn(
+                                "size-3.5",
+                                it.favorite ? "fill-warning text-warning" : "",
+                              )}
+                            />
+                          </span>
+                        </>
+                      ) : null}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -606,6 +693,9 @@ type EditDraft = {
   password: string;
   url: string;
   notes: string;
+  otpSecret: string;
+  appPackage: string;
+  folderId: string;
 };
 
 function snapshotFromItem(item: VaultItem): EditDraft {
@@ -615,7 +705,27 @@ function snapshotFromItem(item: VaultItem): EditDraft {
     password: item.password ?? "",
     url: item.url ?? "",
     notes: item.notes ?? "",
+    otpSecret: item.otpSecret ?? "",
+    appPackage: item.appPackage ?? "",
+    folderId: item.folderId ?? "",
   };
+}
+
+function draftsEqual(a: EditDraft, b: EditDraft): boolean {
+  return (
+    a.title === b.title &&
+    a.username === b.username &&
+    a.password === b.password &&
+    a.url === b.url &&
+    a.notes === b.notes &&
+    a.otpSecret === b.otpSecret &&
+    a.appPackage === b.appPackage &&
+    a.folderId === b.folderId
+  );
+}
+
+function FieldSep() {
+  return <div className="mx-1 h-px bg-hairline/60" aria-hidden />;
 }
 
 function Inspector({
@@ -624,12 +734,14 @@ function Inspector({
   onDelete,
   onPatch,
   onDeleteRemote,
+  folders,
 }: {
   item: VaultItem;
   onUpsert: (item: VaultItem) => void;
   onDelete: (id: string) => void;
   onPatch: (id: string, patch: Record<string, unknown>) => Promise<{ item: VaultItem }>;
   onDeleteRemote: (id: string) => Promise<{ status: "ok" }>;
+  folders: Array<{ id: string; name: string }>;
 }) {
   const { canUsePasswordHistory } = useEntitlements();
   const openShare = useUI((s) => s.openShare);
@@ -638,6 +750,8 @@ function Inspector({
   const [customFieldsDraft, setCustomFieldsDraft] = useState<CustomField[]>([]);
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [editDraft, setEditDraft] = useState<EditDraft | null>(null);
   const editSnapshotRef = useRef<EditDraft | null>(null);
   const committingRef = useRef(false);
@@ -652,8 +766,10 @@ function Inspector({
     setCustomFieldsDraft([]);
     setEditDraft(null);
     editSnapshotRef.current = null;
+    setDeleteOpen(false);
     displayLastOpenedRef.current = item.lastOpenedAt;
     setDisplayLastOpenedAt(item.lastOpenedAt);
+    setVaultEditGuard({ dirty: false, saving: false });
   }, [item.id]);
 
   useEffect(() => {
@@ -703,10 +819,13 @@ function Inspector({
     if (draft.username !== snapshot.username) patch.username = draft.username;
     if (draft.url !== snapshot.url) patch.url = draft.url;
     if (draft.notes !== snapshot.notes) patch.notes = draft.notes;
-    if (
-      draft.password !== snapshot.password &&
-      !isMaskPlaceholder(draft.password)
-    ) {
+    if (draft.otpSecret !== snapshot.otpSecret) {
+      patch.mfaSecret = draft.otpSecret.trim() ? normalizeTotpSecret(draft.otpSecret) : null;
+    }
+    if (draft.appPackage !== snapshot.appPackage)
+      patch.appPackage = draft.appPackage.trim() || null;
+    if (draft.folderId !== snapshot.folderId) patch.folderId = draft.folderId || null;
+    if (draft.password !== snapshot.password && !isMaskPlaceholder(draft.password)) {
       patch.password = draft.password;
     }
     return Object.keys(patch).length > 0 ? patch : null;
@@ -721,6 +840,9 @@ function Inspector({
       if (patch.username !== undefined) next.username = String(patch.username);
       if (patch.url !== undefined) next.url = String(patch.url);
       if (patch.notes !== undefined) next.notes = String(patch.notes);
+      if (patch.mfaSecret !== undefined) next.otpSecret = result.item.otpSecret ?? "";
+      if (patch.appPackage !== undefined) next.appPackage = result.item.appPackage ?? "";
+      if (patch.folderId !== undefined) next.folderId = result.item.folderId ?? "";
       if (patch.password !== undefined) {
         next.password = result.item.password ?? String(patch.password);
       }
@@ -730,21 +852,8 @@ function Inspector({
     return result;
   }
 
-  async function commitFieldOnBlur(field: keyof EditDraft, value: string) {
-    if (!editing || committingRef.current) return;
-    const snapshot = editSnapshotRef.current;
-    if (!snapshot || value === snapshot[field]) return;
-    if (field === "password" && isMaskPlaceholder(value)) return;
-
-    const patch: Record<string, unknown> = { [field]: value };
-    committingRef.current = true;
-    try {
-      await applyPatch(patch);
-    } catch (err) {
-      toast.error(toActionMessage(err));
-    } finally {
-      committingRef.current = false;
-    }
+  async function commitFieldOnBlur(_field: keyof EditDraft, _value: string) {
+    // Fields stay local until the tick/save action, matching mobile-v2.
   }
 
   async function flushPendingDraft() {
@@ -771,7 +880,12 @@ function Inspector({
   async function toggleEditing() {
     if (saving || committingRef.current) return;
     if (editing) {
+      if (editDraft?.otpSecret.trim() && !isLikelyTotpSecret(editDraft.otpSecret)) {
+        toast.error("Enter a valid 2FA secret");
+        return;
+      }
       setSaving(true);
+      setVaultEditGuard({ saving: true });
       try {
         await flushPendingDraft();
         const result = await syncCustomFieldsAction({
@@ -785,10 +899,13 @@ function Inspector({
         setEditing(false);
         setEditDraft(null);
         editSnapshotRef.current = null;
+        setVaultEditGuard({ dirty: false, saving: false });
+        toast.success("Item updated");
       } catch (err) {
         toast.error(toActionMessage(err));
       } finally {
         setSaving(false);
+        setVaultEditGuard({ saving: false });
       }
       return;
     }
@@ -798,6 +915,14 @@ function Inspector({
     }
     beginEdit();
   }
+
+  useEffect(() => {
+    const snapshot = editSnapshotRef.current;
+    const dirty =
+      (editing && Boolean(editDraft && snapshot && !draftsEqual(editDraft, snapshot))) ||
+      (editing && JSON.stringify(customFieldsDraft) !== JSON.stringify(item.customFields));
+    setVaultEditGuard({ dirty: Boolean(dirty), saving });
+  }, [editing, editDraft, customFieldsDraft, item.customFields, saving]);
 
   async function handleDeletePasswordVersion(versionId: string) {
     try {
@@ -825,158 +950,171 @@ function Inspector({
 
   const draft = editDraft;
 
-  function handleDelete() {
-    onDeleteRemote(item.id)
-      .then(() => {
-        onDelete(item.id);
-        toast.success("Deleted");
-      })
-      .catch((err) => toast.error(toActionMessage(err)));
+  async function handleDelete() {
+    setDeleting(true);
+    try {
+      await onDeleteRemote(item.id);
+      onDelete(item.id);
+      toast.success("Deleted");
+      setDeleteOpen(false);
+    } catch (err) {
+      toast.error(toActionMessage(err));
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+    <div
+      className={cn(
+        "flex h-full min-h-0 flex-col overflow-hidden",
+        saving && "pointer-events-none opacity-70",
+      )}
+      aria-busy={saving}
+    >
       <div className="shrink-0 w-full border-b border-hairline bg-surface px-4 py-4 sm:px-6 md:px-8">
         <div className="flex items-start gap-4">
-              <ItemFavicon item={item} size={44} />
+          <ItemFavicon item={item} size={44} />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
-                <div className="flex items-start gap-3">
-                  <div className="min-w-0 flex-1">
-                    {editing && draft ? (
-                      <input
-                        value={draft.title}
-                        onChange={(e) => updateDraft("title", e.target.value)}
-                        onBlur={(e) => void commitFieldOnBlur("title", e.target.value)}
-                        className="text-xl font-semibold bg-transparent outline-none w-full field border-0 shadow-none px-0 h-auto"
-                      />
-                    ) : (
-                      <h1 className="text-xl font-semibold truncate">{item.title}</h1>
-                    )}
-                    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-muted">
-                      <span>{item.vault}</span>
-                      <span aria-hidden>·</span>
-                      <span>Updated {timeAgo(item.updatedAt)} ago</span>
-                      <span className="sr-only">{M.label}</span>
-                      {item.tags.map((t) => (
-                        <span
-                          key={t}
-                          className="ml-1 rounded-md bg-accent px-2 py-0.5 text-brand-ink"
-                        >
-                          #{t}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <IconAction
-                      label={item.favorite ? "Remove favourite" : "Favourite"}
-                      pressed={item.favorite}
-                      onClick={() => {
-                        const next = !item.favorite;
-                        onUpsert({ ...item, favorite: next });
-                        void commitPatch({ favorite: next });
-                      }}
-                    >
-                      <Star
-                        className={cn(
-                          "size-[18px]",
-                          item.favorite && "fill-warning text-warning",
-                        )}
-                        strokeWidth={1.75}
-                      />
-                    </IconAction>
-                    <IconAction
-                      label="Share"
-                      onClick={() => openShare(item.title)}
-                    >
-                      <Share2 className="size-[18px]" strokeWidth={1.75} />
-                    </IconAction>
-                    <IconAction
-                      label={
-                        saving
-                          ? "Saving…"
-                          : editing
-                            ? "Save changes"
-                            : loadingDetails
-                              ? "Loading secure fields…"
-                              : "Edit"
-                      }
-                      pressed={editing}
-                      disabled={saving || (loadingDetails && !editing)}
-                      onClick={() => void toggleEditing()}
-                    >
-                      {saving ? (
-                        <Loader2 className="size-[18px] animate-spin" strokeWidth={1.75} />
-                      ) : editing ? (
-                        <Check className="size-[18px]" strokeWidth={1.75} />
-                      ) : (
-                        <Pencil className="size-[18px]" strokeWidth={1.75} />
-                      )}
-                    </IconAction>
-                    <IconAction label="Delete" destructive onClick={handleDelete}>
-                      <Trash2 className="size-[18px]" strokeWidth={1.75} />
-                    </IconAction>
-                  </div>
+                {editing && draft ? (
+                  <input
+                    value={draft.title}
+                    onChange={(e) => updateDraft("title", e.target.value)}
+                    onBlur={(e) => void commitFieldOnBlur("title", e.target.value)}
+                    className="text-xl font-semibold bg-transparent outline-none w-full field border-0 shadow-none px-0 h-auto"
+                  />
+                ) : (
+                  <h1 className="text-xl font-semibold truncate">{item.title}</h1>
+                )}
+                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-muted">
+                  <span>{item.vault}</span>
+                  <span aria-hidden>·</span>
+                  <span>Updated {timeAgo(item.updatedAt)} ago</span>
+                  <span className="sr-only">{M.label}</span>
+                  {item.tags.map((t) => (
+                    <span key={t} className="ml-1 rounded-md bg-accent px-2 py-0.5 text-brand-ink">
+                      #{t}
+                    </span>
+                  ))}
                 </div>
               </div>
+
+              <div className="flex shrink-0 items-center gap-0.5">
+                <IconAction
+                  label={item.favorite ? "Remove favourite" : "Favourite"}
+                  pressed={item.favorite}
+                  onClick={() => {
+                    const next = !item.favorite;
+                    onUpsert({ ...item, favorite: next });
+                    void commitPatch({ favorite: next });
+                  }}
+                >
+                  <Star
+                    className={cn("size-[18px]", item.favorite && "fill-warning text-warning")}
+                    strokeWidth={1.75}
+                  />
+                </IconAction>
+                <IconAction label="Share" onClick={() => openShare(item.title)}>
+                  <Share2 className="size-[18px]" strokeWidth={1.75} />
+                </IconAction>
+                <IconAction
+                  label={
+                    saving
+                      ? "Saving…"
+                      : editing
+                        ? "Save changes"
+                        : loadingDetails
+                          ? "Loading secure fields…"
+                          : "Edit"
+                  }
+                  pressed={editing}
+                  disabled={saving || (loadingDetails && !editing)}
+                  onClick={() => void toggleEditing()}
+                >
+                  {saving ? (
+                    <Loader2 className="size-[18px] animate-spin" strokeWidth={1.75} />
+                  ) : editing ? (
+                    <Check className="size-[18px]" strokeWidth={1.75} />
+                  ) : (
+                    <Pencil className="size-[18px]" strokeWidth={1.75} />
+                  )}
+                </IconAction>
+                <IconAction label="Delete" destructive onClick={() => setDeleteOpen(true)}>
+                  <Trash2 className="size-[18px]" strokeWidth={1.75} />
+                </IconAction>
+              </div>
             </div>
+          </div>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto no-scrollbar">
         <div className="mx-auto w-full max-w-[min(100%,36rem)] px-4 py-6 sm:px-6 md:px-8">
-          <div className="space-y-5 rounded-2xl border border-hairline bg-surface px-5 py-5 shadow-[var(--shadow-float)] sm:px-6 sm:py-6">
-              {item.username !== undefined &&
-                (editing && draft ? (
-                  <Row label="Username / Email">
-                    <input
-                      value={draft.username}
-                      onChange={(e) => updateDraft("username", e.target.value)}
-                      onBlur={(e) => void commitFieldOnBlur("username", e.target.value)}
-                      className="field"
+          <div className="rounded-2xl border border-hairline bg-surface px-5 py-2 shadow-[var(--shadow-float)] sm:px-6">
+            {(() => {
+              const categoryFields = vaultCategoryFieldsFor(item.type);
+              const primary = categoryFields[0];
+              const secondary = categoryFields[1];
+              return (
+                <>
+                  {editing && draft ? (
+                    <Row label={primary?.label ?? "Username / Email"}>
+                      <input
+                        value={draft.username}
+                        onChange={(e) => updateDraft("username", e.target.value)}
+                        className="field"
+                      />
+                    </Row>
+                  ) : (
+                    <ViewField
+                      label={primary?.label ?? "Username / Email"}
+                      value={item.username ?? ""}
+                      secret={Boolean(primary?.obscure)}
                     />
-                  </Row>
-                ) : (
-                  <ViewField label="Username / Email" value={item.username ?? ""} />
-                ))}
-
-              {item.password !== undefined &&
-                (editing && draft ? (
-                  <Row label="Password">
-                    <input
-                      value={draft.password}
-                      onChange={(e) => updateDraft("password", e.target.value)}
-                      onBlur={(e) => void commitFieldOnBlur("password", e.target.value)}
-                      className="field mono"
+                  )}
+                  <FieldSep />
+                  {editing && draft ? (
+                    <Row label={secondary?.label ?? "Password"}>
+                      <input
+                        value={draft.password}
+                        onChange={(e) => updateDraft("password", e.target.value)}
+                        className="field mono"
+                      />
+                      {secondary?.showGenerator ? (
+                        <ActionBtn
+                          onClick={() => {
+                            const generated = generatePassword({ length: 20 });
+                            updateDraft("password", generated);
+                            toast.success("New password generated");
+                          }}
+                        >
+                          <RefreshCw className="size-3.5" />
+                        </ActionBtn>
+                      ) : null}
+                    </Row>
+                  ) : (
+                    <ViewField
+                      label={secondary?.label ?? "Password"}
+                      value={item.password ?? ""}
+                      secret={secondary?.obscure !== false}
+                      revealed={revealPassword}
+                      onToggleReveal={() => setRevealPassword((v) => !v)}
                     />
-                    <ActionBtn
-                      onClick={() => {
-                        const generated = generatePassword({ length: 20 });
-                        updateDraft("password", generated);
-                        void commitFieldOnBlur("password", generated);
-                        toast.success("New password generated");
-                      }}
-                    >
-                      <RefreshCw className="size-3.5" />
-                    </ActionBtn>
-                  </Row>
-                ) : (
-                  <ViewField
-                    label="Password"
-                    value={item.password ?? ""}
-                    secret
-                    revealed={revealPassword}
-                    onToggleReveal={() => setRevealPassword((v) => !v)}
-                  />
-                ))}
+                  )}
+                </>
+              );
+            })()}
 
-              {item.url &&
-                (editing && draft ? (
+            {(categoryShowsUrl(item.type) || item.url) && (
+              <>
+                <FieldSep />
+                {editing && draft ? (
                   <Row label="Website">
                     <input
                       value={draft.url}
                       onChange={(e) => updateDraft("url", e.target.value)}
-                      onBlur={(e) => void commitFieldOnBlur("url", e.target.value)}
                       className="field"
                     />
                     <ActionBtn onClick={() => window.open(draft.url || item.url, "_blank")}>
@@ -986,117 +1124,168 @@ function Inspector({
                 ) : (
                   <ViewField
                     label="Website"
-                    value={item.url.replace(/^https?:\/\//, "")}
+                    value={(item.url ?? "").replace(/^https?:\/\//, "")}
                     onCopy={() => copy(item.url, "Website")}
                   />
-                ))}
-
-              {item.type === "card" && !editing && (
-                <>
-                  <ViewField label="Card number" value={item.cardNumber ?? ""} secret mono />
-                  <div className="grid grid-cols-3 gap-3">
-                    <ViewField label="Holder" value={item.cardHolder ?? ""} compact />
-                    <ViewField label="Expiry" value={item.cardExpiry ?? ""} compact mono />
-                    <ViewField label="CVV" value={item.cardCvv ?? ""} secret compact mono />
-                  </div>
-                </>
-              )}
-
-              {item.identity && !editing && (
-                <div className="grid grid-cols-2 gap-3">
-                  <ViewField label="Full name" value={item.identity.fullName} compact />
-                  <ViewField label="Number" value={item.identity.number} compact mono />
-                  <ViewField label="Country" value={item.identity.country} compact />
-                  <ViewField label="Expiry" value={item.identity.expiry ?? ""} compact />
-                </div>
-              )}
-
-              {editing ? (
-                <CustomFieldsEditor fields={customFieldsDraft} onChange={setCustomFieldsDraft} />
-              ) : (
-                <CustomFieldsSection
-                  fields={item.customFields}
-                  onAddField={() => void toggleEditing()}
-                  onDeleteField={handleDeleteCustomField}
-                />
-              )}
-
-              {editing && draft ? (
-                <Field label="Notes">
-                  <textarea
-                    value={draft.notes}
-                    onChange={(e) => updateDraft("notes", e.target.value)}
-                    onBlur={(e) => void commitFieldOnBlur("notes", e.target.value)}
-                    rows={3}
-                    className="field resize-none py-2.5"
-                    placeholder="Add notes…"
-                  />
-                </Field>
-              ) : (
-                <ViewField
-                  label="Notes"
-                  value={item.notes?.trim() ? item.notes : "Add notes…"}
-                  mutedEmpty
-                />
-              )}
-
-              {item.url && !editing && (
-                <div className="flex items-center gap-2 text-xs text-ink-muted">
-                  <Globe className="size-3.5 shrink-0" />
-                  <span className="truncate">{item.url.replace(/^https?:\/\//, "")}</span>
-                </div>
-              )}
-
-              {item.password !== undefined && canUsePasswordHistory && (
-                <PasswordHistorySection
-                  entries={item.history}
-                  onDeleteEntry={handleDeletePasswordVersion}
-                />
-              )}
-
-              {item.password !== undefined && !canUsePasswordHistory && (
-                <div className="rounded-xl hairline bg-surface/60 px-3 py-3 text-xs text-ink-muted">
-                  Password history is a Pro feature.{" "}
-                  <Link to="/account/billing" className="text-brand font-medium hover:underline">
-                    Upgrade to Pro
-                  </Link>
-                </div>
-              )}
-
-              {loadingDetails &&
-                item.history.length === 0 &&
-                item.customFields.length === 0 && (
-                  <p className="text-xs text-ink-muted">Loading secure fields…</p>
                 )}
+              </>
+            )}
 
-              <Section title="Metadata">
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <Meta k="Created" v={formatVaultDate(item.createdAt)} />
-                  <Meta k="Modified" v={formatVaultDate(item.updatedAt)} />
-                  <Meta k="Last opened" v={formatRelativeAgo(displayLastOpenedAt)} />
-                  <Meta k="Vault" v={item.vault} />
+            {item.type === "card" && !editing && (
+              <>
+                <ViewField label="Card number" value={item.cardNumber ?? ""} secret mono />
+                <div className="grid grid-cols-3 gap-3">
+                  <ViewField label="Holder" value={item.cardHolder ?? ""} compact />
+                  <ViewField label="Expiry" value={item.cardExpiry ?? ""} compact mono />
+                  <ViewField label="CVV" value={item.cardCvv ?? ""} secret compact mono />
                 </div>
-              </Section>
+              </>
+            )}
+
+            {item.identity && !editing && (
+              <div className="grid grid-cols-2 gap-3">
+                <ViewField label="Full name" value={item.identity.fullName} compact />
+                <ViewField label="Number" value={item.identity.number} compact mono />
+                <ViewField label="Country" value={item.identity.country} compact />
+                <ViewField label="Expiry" value={item.identity.expiry ?? ""} compact />
+              </div>
+            )}
+
+            <FieldSep />
+            {editing && draft ? (
+              <Row label="Linked app">
+                <input
+                  value={draft.appPackage}
+                  onChange={(e) => updateDraft("appPackage", e.target.value)}
+                  className="field"
+                  placeholder="Android package or iOS bundle ID"
+                />
+              </Row>
+            ) : item.appPackage ? (
+              <ViewField label="Linked app" value={item.appPackage} />
+            ) : null}
+
+            <FieldSep />
+            {editing && draft ? (
+              <Row label="2FA secret">
+                <input
+                  value={draft.otpSecret}
+                  onChange={(e) => updateDraft("otpSecret", e.target.value)}
+                  className="field mono"
+                  placeholder="Authenticator secret"
+                />
+              </Row>
+            ) : item.otpSecret ? (
+              <VaultTotpRow secret={item.otpSecret} />
+            ) : (
+              <ViewField label="2FA" value="Not added" mutedEmpty />
+            )}
+
+            <FieldSep />
+            {editing ? (
+              <CustomFieldsEditor fields={customFieldsDraft} onChange={setCustomFieldsDraft} />
+            ) : (
+              <CustomFieldsSection
+                fields={item.customFields}
+                onAddField={() => void toggleEditing()}
+                onDeleteField={handleDeleteCustomField}
+              />
+            )}
+
+            {editing && draft ? (
+              <>
+                <FieldSep />
+                <Row label="Folder">
+                  <select
+                    value={draft.folderId}
+                    onChange={(e) => updateDraft("folderId", e.target.value)}
+                    className="field"
+                  >
+                    <option value="">Personal</option>
+                    {folders.map((folder) => (
+                      <option key={folder.id} value={folder.id}>
+                        {folder.name}
+                      </option>
+                    ))}
+                  </select>
+                </Row>
+              </>
+            ) : null}
+
+            <FieldSep />
+            <VaultAttachments itemId={item.id} editable={editing} />
+
+            <FieldSep />
+            {editing && draft ? (
+              <Field label="Notes">
+                <textarea
+                  value={draft.notes}
+                  onChange={(e) => updateDraft("notes", e.target.value)}
+                  rows={3}
+                  className="field resize-none py-2.5"
+                  placeholder="Add notes…"
+                />
+              </Field>
+            ) : (
+              <ViewField
+                label="Notes"
+                value={item.notes?.trim() ? item.notes : "Add notes…"}
+                mutedEmpty
+              />
+            )}
+
+            {item.url && !editing && (
+              <div className="flex items-center gap-2 text-xs text-ink-muted">
+                <Globe className="size-3.5 shrink-0" />
+                <span className="truncate">{item.url.replace(/^https?:\/\//, "")}</span>
+              </div>
+            )}
+
+            {item.password !== undefined && canUsePasswordHistory && (
+              <PasswordHistorySection
+                entries={item.history}
+                onDeleteEntry={handleDeletePasswordVersion}
+              />
+            )}
+
+            {item.password !== undefined && !canUsePasswordHistory && (
+              <div className="rounded-xl hairline bg-surface/60 px-3 py-3 text-xs text-ink-muted">
+                Password history is a Pro feature.{" "}
+                <Link to="/account/billing" className="text-brand font-medium hover:underline">
+                  Upgrade to Pro
+                </Link>
+              </div>
+            )}
+
+            {loadingDetails && item.history.length === 0 && item.customFields.length === 0 && (
+              <p className="text-xs text-ink-muted">Loading secure fields…</p>
+            )}
+
+            <FieldSep />
+            <Section title="Metadata">
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <Meta k="Created" v={formatVaultDate(item.createdAt)} />
+                <Meta k="Modified" v={formatVaultDate(item.updatedAt)} />
+                <Meta k="Last opened" v={formatRelativeAgo(displayLastOpenedAt)} />
+                <Meta k="Vault" v={item.vault} />
+              </div>
+            </Section>
           </div>
         </div>
       </div>
 
-      <div className="mx-auto flex w-full max-w-[min(100%,36rem)] shrink-0 items-center justify-between px-4 pb-4 pt-3 sm:px-6 md:px-8">
-        <div className="text-xs text-ink-faint">End-to-end encrypted</div>
-        <button
-          type="button"
-          onClick={() => {
-            onUpsert({ ...item, archived: true });
-            void commitPatch({ archived: true });
-          }}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm text-ink-muted transition-colors hover:bg-muted/70 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"
-        >
-          <Archive className="size-3.5" />
-          Archive
-        </button>
-      </div>
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Delete item?"
+        description={`Delete "${item.title}" from your vault? This cannot be undone.`}
+        confirmLabel="Delete"
+        destructive
+        busy={deleting}
+        onOpenChange={setDeleteOpen}
+        onConfirm={() => void handleDelete()}
+      />
 
-      <style>{`.field{height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--hairline);background:var(--surface);font-size:13.5px;width:100%;outline:none}.field:focus{box-shadow:0 0 0 3px color-mix(in oklab, var(--brand) 22%, transparent);border-color:transparent}`}</style>
+      <style>{`.field{height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--hairline);background:var(--surface);font-size:13.5px;width:100%;max-width:28rem;outline:none}.field:focus{box-shadow:0 0 0 3px color-mix(in oklab, var(--brand) 22%, transparent);border-color:transparent}`}</style>
     </div>
   );
 }
@@ -1133,52 +1322,50 @@ function ViewField({
   };
 
   return (
-    <div className={compact ? "" : ""}>
-      <div className="text-xs font-medium text-ink-muted mb-1.5">{label}</div>
+    <div className="py-3" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+      <div className="mb-1.5 text-xs font-medium text-brand">{label}</div>
       <button
         type="button"
         onClick={handleCopy}
-        onMouseEnter={() => setHover(true)}
-        onMouseLeave={() => setHover(false)}
         className={cn(
-          "group w-full text-left relative flex items-center gap-2 rounded-xl px-3 py-2.5 transition-colors",
+          "group relative flex w-full items-center gap-2 rounded-xl py-2 text-left transition-colors",
           hover && "bg-muted/45",
           mutedEmpty && !value.trim() && "text-ink-faint",
         )}
       >
-        <span className={cn("flex-1 min-w-0 text-sm truncate", mono && "mono", secret && "mono")}>
+        <span className={cn("min-w-0 flex-1 truncate text-sm", mono && "mono", secret && "mono")}>
           {display}
         </span>
         <span
           className={cn(
-            "flex items-center gap-0.5 shrink-0 text-ink-muted w-[68px] justify-end transition-opacity",
+            "flex shrink-0 items-center justify-end gap-0.5 text-ink-muted transition-opacity",
             hover ? "opacity-100" : "opacity-0",
           )}
         >
-            {secret && onToggleReveal && (
-              <span
-                role="button"
-                tabIndex={0}
-                onClick={(e) => {
+          {secret && onToggleReveal && (
+            <span
+              role="button"
+              tabIndex={0}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleReveal();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
                   e.stopPropagation();
                   onToggleReveal();
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onToggleReveal();
-                  }
-                }}
-                className="size-8 rounded-lg hover:bg-surface/80 grid place-items-center"
-                aria-label={revealed ? "Hide value" : "Reveal value"}
-              >
-                {revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-              </span>
-            )}
-            <span className="size-8 rounded-lg hover:bg-surface/80 grid place-items-center">
-              <Copy className="size-3.5" />
+                }
+              }}
+              className="grid size-8 place-items-center rounded-lg hover:bg-surface/80"
+              aria-label={revealed ? "Hide value" : "Reveal value"}
+            >
+              {revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
             </span>
+          )}
+          <span className="grid size-8 place-items-center rounded-lg hover:bg-surface/80">
+            <Copy className="size-3.5" />
+          </span>
         </span>
       </button>
     </div>
@@ -1187,16 +1374,16 @@ function ViewField({
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div>
-      <div className="text-xs font-medium text-ink-muted mb-1.5">{label}</div>
-      <div className="flex items-center gap-2">{children}</div>
+    <div className="py-3">
+      <div className="mb-1.5 text-xs font-medium text-brand">{label}</div>
+      <div className="flex max-w-[28rem] items-center gap-2">{children}</div>
     </div>
   );
 }
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="block">
-      <span className="block text-xs font-medium text-ink-muted mb-1.5">{label}</span>
+    <label className="block py-3">
+      <span className="mb-1.5 block text-xs font-medium text-brand">{label}</span>
       {children}
     </label>
   );
@@ -1242,7 +1429,7 @@ function Stat({
 function Meta({ k, v }: { k: string; v: string }) {
   return (
     <div className="flex items-center justify-between">
-      <span className="text-ink-muted">{k}</span>
+      <span className="text-brand">{k}</span>
       <span className="font-medium">{v}</span>
     </div>
   );

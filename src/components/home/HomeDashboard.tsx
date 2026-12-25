@@ -15,11 +15,9 @@ import {
   Users,
 } from "lucide-react";
 
-import {
-  loadHomeDashboardAction,
-  type HomeDashboardData,
-  type HomeActivityItem,
-} from "@/lib/home/server-actions";
+import { type HomeDashboardData, type HomeActivityItem } from "@/lib/home/server-actions";
+import { useHomeDashboardQuery } from "@/lib/home/home-queries";
+import { useFirstVisitSkeleton } from "@/hooks/use-first-visit-skeleton";
 import { useUI } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 
@@ -121,44 +119,29 @@ export function HomeDashboard() {
   const navigate = useNavigate();
   const setNewOpen = useUI((s) => s.setNewOpen);
   const setNewItemType = useUI((s) => s.setNewItemType);
-  const [data, setData] = useState<HomeDashboardData | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [contentReady, setContentReady] = useState(false);
+  const dashboardQuery = useHomeDashboardQuery();
+  const result = dashboardQuery.data;
+  const data: HomeDashboardData | null = result?.ok ? result : null;
+  const error =
+    result && !result.ok
+      ? result.message
+      : dashboardQuery.isError
+        ? "Could not load dashboard."
+        : null;
+  const firstVisitSkeleton = useFirstVisitSkeleton(
+    "home",
+    Boolean(dashboardQuery.data) || dashboardQuery.isError,
+  );
+  const loading =
+    firstVisitSkeleton ||
+    (!dashboardQuery.data && dashboardQuery.isFetching && !dashboardQuery.isError);
+  const contentReady =
+    (Boolean(dashboardQuery.data) || dashboardQuery.isError) && !firstVisitSkeleton;
 
   const greetingName = useMemo(
     () => firstNameFromUser(user?.name, user?.email),
     [user?.email, user?.name],
   );
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setContentReady(false);
-    void loadHomeDashboardAction()
-      .then((result) => {
-        if (cancelled) return;
-        if (!result.ok) {
-          setError(result.message);
-          setData(null);
-          return;
-        }
-        setError(null);
-        setData(result);
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-          // Next frame: allow skeleton opacity to settle before content fade-in.
-          requestAnimationFrame(() => {
-            if (!cancelled) setContentReady(true);
-          });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const openNew = (type: "password" | "card" | "note") => {
     setNewItemType(type);
@@ -383,13 +366,19 @@ export function HomeDashboard() {
               </div>
 
               <div
-                className={cn(
-                  "ns-crossfade relative",
-                  showContent ? "opacity-100" : "opacity-0",
-                )}
+                className={cn("ns-crossfade relative", showContent ? "opacity-100" : "opacity-0")}
               >
                 {error ? (
-                  <p className="px-4 py-6 text-sm text-ink-muted">{error}</p>
+                  <div className="space-y-3 px-4 py-6">
+                    <p className="text-sm text-ink-muted">{error}</p>
+                    <button
+                      type="button"
+                      className="inline-flex h-8 items-center rounded-lg bg-brand px-3 text-xs font-medium text-brand-foreground"
+                      onClick={() => void dashboardQuery.refetch()}
+                    >
+                      Retry
+                    </button>
+                  </div>
                 ) : !data?.overview.recentlyUsed.length ? (
                   <p className="px-4 py-6 text-sm text-ink-muted">
                     No recent vault activity yet. Add a password or document to get started.

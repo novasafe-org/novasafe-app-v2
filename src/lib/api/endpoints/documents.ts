@@ -1,5 +1,31 @@
 import { apiFetch, ApiError, type RequestOptions } from "../http";
 import { appConfig } from "@/config";
+import {
+  assertDownloadBytes,
+  DOWNLOAD_TIMEOUT_MS,
+  NAS_DOWNLOAD_TIMEOUT_MS,
+} from "@/lib/documents/preview-core";
+
+function downloadSignal(timeoutMs = DOWNLOAD_TIMEOUT_MS): AbortSignal | undefined {
+  try {
+    return AbortSignal.timeout(timeoutMs);
+  } catch {
+    return undefined;
+  }
+}
+
+function mapDownloadNetworkError(err: unknown, fallback: string): never {
+  if (err instanceof ApiError) throw err;
+  const name = err instanceof Error ? err.name : "";
+  if (name === "TimeoutError" || name === "AbortError") {
+    throw new ApiError(
+      "Download timed out. Check your connection and try again.",
+      504,
+      "DOCUMENT_DOWNLOAD_TIMEOUT",
+    );
+  }
+  throw new ApiError(fallback, 502, "DOCUMENT_NETWORK_ERROR");
+}
 
 /**
  * Same core documents module mobile uses (`/mobile/documents` and `/api/v1/documents`
@@ -81,7 +107,7 @@ function normalizeNas(raw: unknown): NasAuthInfo | null {
 export const documentsApi = {
   async list(
     token: string,
-    opts?: { folderId?: string; onlyUnfiled?: boolean },
+    opts?: { folderId?: string; onlyUnfiled?: boolean; limit?: number; offset?: number },
   ): Promise<{ documents: DocumentRecord[]; nas: NasAuthInfo | null }> {
     const res = await apiFetch<ListEnvelope<DocumentRecord>>(PREFIX, {
       method: "GET",
@@ -89,6 +115,8 @@ export const documentsApi = {
       query: {
         ...(opts?.folderId ? { folderId: opts.folderId } : {}),
         ...(opts?.onlyUnfiled ? { onlyUnfiled: "true" } : {}),
+        ...(opts?.limit != null ? { limit: opts.limit } : {}),
+        ...(opts?.offset != null ? { offset: opts.offset } : {}),
       },
     });
     return {
@@ -104,12 +132,19 @@ export const documentsApi = {
     });
   },
 
+  /** Short-lived signed NAS URL. Response must never include nas.accessToken. */
+  getNasGrant(token: string, id: string) {
+    return apiFetch<{
+      success: boolean;
+      data: { url: string; expiresAt: string; expiresIn?: number };
+    }>(`${PREFIX}/${id}/nas-grant`, {
+      method: "GET",
+      token,
+    });
+  },
+
   /** Mobile uses PUT; backend also accepts PATCH. Prefer PUT for parity. */
-  update(
-    token: string,
-    id: string,
-    patch: { title?: string; folderId?: string | null },
-  ) {
+  update(token: string, id: string, patch: { title?: string; folderId?: string | null }) {
     return apiFetch<ItemEnvelope<DocumentRecord>>(`${PREFIX}/${id}`, {
       method: "PUT",
       token,
@@ -125,19 +160,14 @@ export const documentsApi = {
   },
 
   listFolders(token: string, opts?: { parentId?: string | null; all?: boolean }) {
-    return apiFetch<{ success: boolean; data: DocumentFolderRecord[] }>(
-      `${PREFIX}/folders`,
-      {
-        method: "GET",
-        token,
-        query: {
-          ...(opts?.all ? { all: "true" } : {}),
-          ...(!opts?.all && opts?.parentId
-            ? { parentId: opts.parentId }
-            : {}),
-        },
+    return apiFetch<{ success: boolean; data: DocumentFolderRecord[] }>(`${PREFIX}/folders`, {
+      method: "GET",
+      token,
+      query: {
+        ...(opts?.all ? { all: "true" } : {}),
+        ...(!opts?.all && opts?.parentId ? { parentId: opts.parentId } : {}),
       },
-    );
+    });
   },
 
   createFolder(
@@ -152,14 +182,11 @@ export const documentsApi = {
   },
 
   renameFolder(token: string, id: string, name: string) {
-    return apiFetch<ItemEnvelope<DocumentFolderRecord>>(
-      `${PREFIX}/folders/${id}`,
-      {
-        method: "PATCH",
-        token,
-        body: { name },
-      },
-    );
+    return apiFetch<ItemEnvelope<DocumentFolderRecord>>(`${PREFIX}/folders/${id}`, {
+      method: "PATCH",
+      token,
+      body: { name },
+    });
   },
 
   deleteFolder(token: string, id: string) {
@@ -237,13 +264,19 @@ export const documentsApi = {
       );
     }
     const url = `${nas.baseUrl}/files/download/${encodeURIComponent(key)}`;
-    const response = await fetch(url, {
-      method: "GET",
-      headers: {
-        Accept: "*/*",
-        Authorization: `Bearer ${nas.accessToken}`,
-      },
-    });
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: "GET",
+        headers: {
+          Accept: "*/*",
+          Authorization: `Bearer ${nas.accessToken}`,
+        },
+        signal: downloadSignal(NAS_DOWNLOAD_TIMEOUT_MS),
+      });
+    } catch (err) {
+      mapDownloadNetworkError(err, "Could not download this document. Please try again.");
+    }
     if (response.status === 401 || response.status === 403) {
       throw new ApiError(
         "Could not authorize document download. Please refresh and try again.",
@@ -252,11 +285,7 @@ export const documentsApi = {
       );
     }
     if (response.status === 404) {
-      throw new ApiError(
-        "This document is no longer available.",
-        404,
-        "DOCUMENT_NOT_FOUND",
-      );
+      throw new ApiError("This document is no longer available.", 404, "DOCUMENT_NOT_FOUND");
     }
     if (!response.ok) {
       throw new ApiError(
@@ -265,10 +294,18 @@ export const documentsApi = {
         "NAS_DOWNLOAD_FAILED",
       );
     }
-    return {
-      bytes: await response.arrayBuffer(),
-      contentType: response.headers.get("content-type") || "application/octet-stream",
-    };
+    const contentType = response.headers.get("content-type") || "application/octet-stream";
+    const bytes = await response.arrayBuffer();
+    try {
+      assertDownloadBytes(bytes, contentType);
+    } catch (err) {
+      throw new ApiError(
+        err instanceof Error ? err.message : "Could not download this document. Please try again.",
+        502,
+        "NAS_DOWNLOAD_FAILED",
+      );
+    }
+    return { bytes, contentType };
   },
 
   /** Mobile-api proxy fallback (same as mobile allowProxyFallback). */
@@ -280,16 +317,22 @@ export const documentsApi = {
     contentType: string;
     filename: string | null;
   }> {
-    const response = await fetch(buildUrl(`${PREFIX}/${id}/download`), {
-      method: "GET",
-      headers: {
-        Accept: "*/*",
-        Authorization: `Bearer ${token}`,
-        "X-Source": appConfig.surface,
-        "X-Client-Source": appConfig.surface,
-        "X-Client-Platform": "web-ssr",
-      },
-    });
+    let response: Response;
+    try {
+      response = await fetch(buildUrl(`${PREFIX}/${id}/download`), {
+        method: "GET",
+        headers: {
+          Accept: "*/*",
+          Authorization: `Bearer ${token}`,
+          "X-Source": appConfig.surface,
+          "X-Client-Source": appConfig.surface,
+          "X-Client-Platform": "web-ssr",
+        },
+        signal: downloadSignal(),
+      });
+    } catch (err) {
+      mapDownloadNetworkError(err, "Could not download this document. Please try again.");
+    }
     if (!response.ok) {
       const body = await parseJson(response);
       const errorBody =
@@ -304,15 +347,20 @@ export const documentsApi = {
       );
     }
     const disposition = response.headers.get("content-disposition");
-    const match = disposition?.match(/filename\*?=(?:UTF-8''|")?([^\";]+)/i);
-    const filename = match?.[1]
-      ? decodeURIComponent(match[1].replace(/"/g, ""))
-      : null;
-    return {
-      bytes: await response.arrayBuffer(),
-      contentType: response.headers.get("content-type") || "application/octet-stream",
-      filename,
-    };
+    const match = disposition?.match(/filename\*?=(?:UTF-8''|")?([^";]+)/i);
+    const filename = match?.[1] ? decodeURIComponent(match[1].replace(/"/g, "")) : null;
+    const contentType = response.headers.get("content-type") || "application/octet-stream";
+    const bytes = await response.arrayBuffer();
+    try {
+      assertDownloadBytes(bytes, contentType);
+    } catch (err) {
+      throw new ApiError(
+        err instanceof Error ? err.message : `Download failed (${response.status})`,
+        502,
+        "DOCUMENT_DOWNLOAD_FAILED",
+      );
+    }
+    return { bytes, contentType, filename };
   },
 };
 

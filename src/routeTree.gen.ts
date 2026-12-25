@@ -31,6 +31,8 @@ import { Route as AppAccountDevicesRouteImport } from './routes/_app.account.dev
 import { Route as AppAccountBillingRouteImport } from './routes/_app.account.billing'
 import { Route as AppAccountAppearanceRouteImport } from './routes/_app.account.appearance'
 import { Route as AppAccountActivityRouteImport } from './routes/_app.account.activity'
+import { Route as ApiDocumentsIdNasGrantRouteImport } from './routes/api.documents.$id.nas-grant'
+import { Route as ApiDocumentsIdContentRouteImport } from './routes/api.documents.$id.content'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -141,6 +143,16 @@ const AppAccountActivityRoute = AppAccountActivityRouteImport.update({
   path: '/activity',
   getParentRoute: () => AppAccountRoute,
 } as any)
+const ApiDocumentsIdNasGrantRoute = ApiDocumentsIdNasGrantRouteImport.update({
+  id: '/api/documents/$id/nas-grant',
+  path: '/api/documents/$id/nas-grant',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDocumentsIdContentRoute = ApiDocumentsIdContentRouteImport.update({
+  id: '/api/documents/$id/content',
+  path: '/api/documents/$id/content',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -164,6 +176,8 @@ export interface FileRoutesByFullPath {
   '/account/recovery': typeof AppAccountRecoveryRoute
   '/account/security': typeof AppAccountSecurityRoute
   '/account/': typeof AppAccountIndexRoute
+  '/api/documents/$id/content': typeof ApiDocumentsIdContentRoute
+  '/api/documents/$id/nas-grant': typeof ApiDocumentsIdNasGrantRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -186,6 +200,8 @@ export interface FileRoutesByTo {
   '/account/recovery': typeof AppAccountRecoveryRoute
   '/account/security': typeof AppAccountSecurityRoute
   '/account': typeof AppAccountIndexRoute
+  '/api/documents/$id/content': typeof ApiDocumentsIdContentRoute
+  '/api/documents/$id/nas-grant': typeof ApiDocumentsIdNasGrantRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -211,6 +227,8 @@ export interface FileRoutesById {
   '/_app/account/recovery': typeof AppAccountRecoveryRoute
   '/_app/account/security': typeof AppAccountSecurityRoute
   '/_app/account/': typeof AppAccountIndexRoute
+  '/api/documents/$id/content': typeof ApiDocumentsIdContentRoute
+  '/api/documents/$id/nas-grant': typeof ApiDocumentsIdNasGrantRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -236,6 +254,8 @@ export interface FileRouteTypes {
     | '/account/recovery'
     | '/account/security'
     | '/account/'
+    | '/api/documents/$id/content'
+    | '/api/documents/$id/nas-grant'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -258,6 +278,8 @@ export interface FileRouteTypes {
     | '/account/recovery'
     | '/account/security'
     | '/account'
+    | '/api/documents/$id/content'
+    | '/api/documents/$id/nas-grant'
   id:
     | '__root__'
     | '/'
@@ -282,11 +304,15 @@ export interface FileRouteTypes {
     | '/_app/account/recovery'
     | '/_app/account/security'
     | '/_app/account/'
+    | '/api/documents/$id/content'
+    | '/api/documents/$id/nas-grant'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
+  ApiDocumentsIdContentRoute: typeof ApiDocumentsIdContentRoute
+  ApiDocumentsIdNasGrantRoute: typeof ApiDocumentsIdNasGrantRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -445,6 +471,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAccountActivityRouteImport
       parentRoute: typeof AppAccountRoute
     }
+    '/api/documents/$id/nas-grant': {
+      id: '/api/documents/$id/nas-grant'
+      path: '/api/documents/$id/nas-grant'
+      fullPath: '/api/documents/$id/nas-grant'
+      preLoaderRoute: typeof ApiDocumentsIdNasGrantRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/documents/$id/content': {
+      id: '/api/documents/$id/content'
+      path: '/api/documents/$id/content'
+      fullPath: '/api/documents/$id/content'
+      preLoaderRoute: typeof ApiDocumentsIdContentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -509,6 +549,8 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
+  ApiDocumentsIdContentRoute: ApiDocumentsIdContentRoute,
+  ApiDocumentsIdNasGrantRoute: ApiDocumentsIdNasGrantRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

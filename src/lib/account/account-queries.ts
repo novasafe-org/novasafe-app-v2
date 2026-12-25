@@ -9,6 +9,15 @@ import {
 } from "@/lib/account/server-actions";
 
 const STALE_MS = 60_000;
+const ACCOUNT_QUERY_RETRY = 1;
+
+export function accountQueryShowsError(query: { data: unknown; isError: boolean }): boolean {
+  return query.isError && !query.data;
+}
+
+export function accountQueryErrorMessage(error: unknown): string | undefined {
+  return error instanceof Error ? error.message : undefined;
+}
 
 export const accountQueryKeys = {
   profile: ["account", "profile"] as const,
@@ -26,36 +35,55 @@ const accountQueryDefs = {
     queryKey: accountQueryKeys.profile,
     queryFn: () => loadProfileAction(),
     staleTime: STALE_MS,
+    retry: ACCOUNT_QUERY_RETRY,
   },
   security: {
     queryKey: accountQueryKeys.security,
     queryFn: () => loadSecurityAction(),
     staleTime: STALE_MS,
+    retry: ACCOUNT_QUERY_RETRY,
   },
   devices: {
     queryKey: accountQueryKeys.devices,
     queryFn: () => loadDevicesAction(),
     staleTime: STALE_MS,
+    retry: ACCOUNT_QUERY_RETRY,
   },
   activity: {
     queryKey: accountQueryKeys.activity,
     queryFn: () => loadActivityAction(),
     staleTime: STALE_MS,
+    retry: ACCOUNT_QUERY_RETRY,
   },
   recovery: {
     queryKey: accountQueryKeys.recovery,
     queryFn: () => loadRecoveryAction(),
     staleTime: STALE_MS,
+    retry: ACCOUNT_QUERY_RETRY,
   },
   billing: {
     queryKey: accountQueryKeys.billing,
     queryFn: () => loadMembershipAction(),
     staleTime: STALE_MS,
+    retry: ACCOUNT_QUERY_RETRY,
   },
 } as const;
 
 export function prefetchAccountPage(queryClient: QueryClient, page: AccountPrefetchPage) {
-  return queryClient.prefetchQuery(accountQueryDefs[page]);
+  switch (page) {
+    case "profile":
+      return queryClient.prefetchQuery(accountQueryDefs.profile);
+    case "security":
+      return queryClient.prefetchQuery(accountQueryDefs.security);
+    case "devices":
+      return queryClient.prefetchQuery(accountQueryDefs.devices);
+    case "activity":
+      return queryClient.prefetchQuery(accountQueryDefs.activity);
+    case "recovery":
+      return queryClient.prefetchQuery(accountQueryDefs.recovery);
+    case "billing":
+      return queryClient.prefetchQuery(accountQueryDefs.billing);
+  }
 }
 
 export function useProfileQuery() {
