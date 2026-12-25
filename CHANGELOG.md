@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.17
+
+### Changed
+
+fix(vault): section item details and prefetch delayed sections
+
 ## v1.1.16
 
 ### Changed
