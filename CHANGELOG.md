@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.18
+
+### Changed
+
+feat(sharing): wire Sharing module UI to real share APIs
+
 ## v1.1.17
 
 ### Changed
