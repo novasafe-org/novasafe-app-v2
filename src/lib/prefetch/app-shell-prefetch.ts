@@ -11,6 +11,8 @@ import { isFlagEnabled } from "@/lib/feature-flags/defaults";
 import { readCachedFeatureFlags } from "@/lib/feature-flags/storage";
 import { prefetchHomeDashboard } from "@/lib/home/home-queries";
 import { listVaultFoldersAction, listVaultItemsAction } from "@/lib/vault/server-actions";
+import { listReceivedSharesAction, listSentSharesAction } from "@/lib/sharing/server-actions";
+import { SHARES_RECEIVED_QUERY_KEY, SHARES_SENT_QUERY_KEY } from "@/lib/sharing/query-keys";
 
 export const VAULT_ITEMS_QUERY_KEY = ["vault", "items"] as const;
 export const VAULT_FOLDERS_QUERY_KEY = ["vault", "folders"] as const;
@@ -70,6 +72,20 @@ export function prefetchAppShell(queryClient: QueryClient, router: PrefetchRoute
     prefetchAccountPage(queryClient, "devices"),
     prefetchAccountPage(queryClient, "activity"),
     prefetchAccountPage(queryClient, "recovery"),
+    isFlagEnabled(flags, "sharing")
+      ? queryClient.prefetchQuery({
+          queryKey: SHARES_SENT_QUERY_KEY,
+          queryFn: () => listSentSharesAction(),
+          staleTime: 30_000,
+        })
+      : Promise.resolve(),
+    isFlagEnabled(flags, "sharing")
+      ? queryClient.prefetchQuery({
+          queryKey: SHARES_RECEIVED_QUERY_KEY,
+          queryFn: () => listReceivedSharesAction(),
+          staleTime: 30_000,
+        })
+      : Promise.resolve(),
     prefetchAccountPage(queryClient, "billing"),
     ...PREFETCH_ROUTES.map((to) => {
       if (to === "/documents" && !documentsOn) return Promise.resolve();
