@@ -24,7 +24,7 @@ export function VaultTotpRow({ secret }: { secret: string }) {
 
   return (
     <div className="group" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <div className="mb-1.5 text-xs font-medium text-brand">
+      <div className="mb-1 text-xs font-medium text-brand">
         <FieldLabel label="2FA code" />
       </div>
       <div

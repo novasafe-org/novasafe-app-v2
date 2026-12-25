@@ -11,6 +11,7 @@ import {
 } from "@/lib/vault/server-actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FieldLabel } from "@/lib/vault/field-label-icons";
+import { VaultDashedAddLabel } from "@/components/vault/VaultDashedAddButton";
 
 const MAX_ATTACHMENTS = 10;
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -76,57 +77,62 @@ export function VaultAttachments({ itemId, editable }: { itemId: string; editabl
     }
   };
 
+  if (!editable && !loading && attachments.length === 0) return null;
+
   return (
-    <div>
-      <div className="mb-1.5 text-xs font-medium text-brand">
-        <FieldLabel label="Attachments" />
-      </div>
-      {loading ? (
-        <p className="text-xs text-ink-muted">Loading attachments…</p>
-      ) : attachments.length === 0 ? (
-        <p className="text-xs text-ink-muted">No attachments yet.</p>
-      ) : (
-        <ul className="space-y-1">
-          {attachments.map((file) => (
-            <li
-              key={file.id}
-              className="group flex items-center gap-2 rounded-lg px-1 py-1.5 hover:bg-muted/45"
-            >
-              <Paperclip className="size-3.5 shrink-0 text-ink-muted" />
-              <span className="min-w-0 flex-1 truncate text-sm">{file.title}</span>
-              {editable ? (
-                <button
-                  type="button"
-                  aria-label={`Delete ${file.title}`}
-                  className="grid size-8 place-items-center rounded-lg text-ink-muted opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive"
-                  onClick={() => setPendingDelete(file)}
+    <div className="space-y-2.5">
+      {(editable ? attachments.length > 0 || loading : true) && (
+        <>
+          <div className="px-1 text-[13px] font-bold text-ink">
+            <FieldLabel label="Attachments" />
+          </div>
+          {loading ? (
+            <p className="text-xs text-ink-muted">Loading attachments…</p>
+          ) : (
+            <ul className="space-y-2">
+              {attachments.map((file) => (
+                <li
+                  key={file.id}
+                  className="group flex items-center gap-2 rounded-[13px] border border-hairline bg-surface px-3 py-2.5"
                 >
-                  <Trash2 className="size-3.5" />
-                </button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
+                  <Paperclip className="size-3.5 shrink-0 text-ink-muted" />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{file.title}</span>
+                  {editable ? (
+                    <button
+                      type="button"
+                      aria-label={`Delete ${file.title}`}
+                      className="grid size-8 place-items-center rounded-lg text-ink-muted hover:text-destructive"
+                      onClick={() => setPendingDelete(file)}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
       {editable ? (
-        <label className="mt-2 inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-hairline px-3 text-xs font-medium text-brand hover:bg-muted/50">
-          {uploading ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : (
-            <Paperclip className="size-3.5" />
-          )}
-          {uploading ? "Uploading…" : "Add attachments"}
-          <input
-            type="file"
-            multiple
-            className="sr-only"
-            disabled={uploading}
-            onChange={(e) => {
-              void onPick(e.target.files);
-              e.target.value = "";
-            }}
-          />
-        </label>
+        uploading ? (
+          <span className="flex h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-brand text-xs font-bold text-brand">
+            <Loader2 className="size-[18px] animate-spin" />
+            Uploading…
+          </span>
+        ) : (
+          <VaultDashedAddLabel label="Attachments" icon={Paperclip}>
+            <input
+              type="file"
+              multiple
+              className="sr-only"
+              disabled={uploading}
+              onChange={(e) => {
+                void onPick(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </VaultDashedAddLabel>
+        )
       ) : null}
 
       <ConfirmDialog
@@ -169,16 +175,16 @@ export function PendingAttachmentsPicker({
   onChange: (files: PendingAttachment[]) => void;
 }) {
   return (
-    <div>
-      <div className="mb-1.5 text-xs font-medium text-brand">
-        <FieldLabel label="Attachments" />
-      </div>
+    <div className="space-y-2.5">
       {files.length > 0 ? (
-        <ul className="mb-2 space-y-1">
+        <ul className="space-y-2">
           {files.map((entry) => (
-            <li key={entry.id} className="flex items-center gap-2 text-sm">
+            <li
+              key={entry.id}
+              className="flex items-center gap-2 rounded-[13px] border border-hairline bg-surface px-3 py-2.5 text-sm"
+            >
               <Paperclip className="size-3.5 text-ink-muted" />
-              <span className="min-w-0 flex-1 truncate">{entry.file.name}</span>
+              <span className="min-w-0 flex-1 truncate font-medium">{entry.file.name}</span>
               <button
                 type="button"
                 className="text-xs text-destructive"
@@ -190,9 +196,7 @@ export function PendingAttachmentsPicker({
           ))}
         </ul>
       ) : null}
-      <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-hairline px-3 text-xs font-medium text-brand hover:bg-muted/50">
-        <Paperclip className="size-3.5" />
-        Add attachments
+      <VaultDashedAddLabel label="Attachments" icon={Paperclip}>
         <input
           type="file"
           multiple
@@ -215,7 +219,7 @@ export function PendingAttachmentsPicker({
             e.target.value = "";
           }}
         />
-      </label>
+      </VaultDashedAddLabel>
     </div>
   );
 }

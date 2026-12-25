@@ -21,6 +21,7 @@ import {
   uploadPendingAttachments,
   type PendingAttachment,
 } from "@/components/vault/VaultAttachments";
+import { VaultDashedAddButton } from "@/components/vault/VaultDashedAddButton";
 
 const VAULT_ITEMS_QUERY_KEY = ["vault", "items"] as const;
 const VAULT_FOLDERS_QUERY_KEY = ["vault", "folders"] as const;
@@ -45,6 +46,7 @@ export function NewItemModal({ open, onClose }: { open: boolean; onClose: () => 
   const [pendingFiles, setPendingFiles] = useState<PendingAttachment[]>([]);
   const [folders, setFolders] = useState<Array<{ id: string; name: string }>>([]);
   const [creating, setCreating] = useState(false);
+  const [show2faEditor, setShow2faEditor] = useState(false);
 
   const fields = vaultCategoryFieldsFor(type);
 
@@ -65,6 +67,7 @@ export function NewItemModal({ open, onClose }: { open: boolean; onClose: () => 
       setCustomFields([]);
       setPendingFiles([]);
       setCreating(false);
+      setShow2faEditor(false);
       if (hinted) setNewItemType(null);
       void listVaultFoldersAction()
         .then((result) => setFolders(result.folders.map((f) => ({ id: f.id, name: f.name }))))
@@ -178,7 +181,7 @@ export function NewItemModal({ open, onClose }: { open: boolean; onClose: () => 
           </div>
         ) : (
           <div className="max-h-[74vh] space-y-0 overflow-y-auto px-5 py-4">
-            <Field label="Name">
+            <Field label="Item name *">
               <input
                 autoFocus
                 value={title}
@@ -253,14 +256,20 @@ export function NewItemModal({ open, onClose }: { open: boolean; onClose: () => 
               />
             </Field>
             <Sep />
-            <Field label="2FA secret">
-              <input
-                value={mfaSecret}
-                onChange={(e) => setMfaSecret(e.target.value)}
-                placeholder="Optional authenticator secret"
-                className="input mono"
-              />
-            </Field>
+            {show2faEditor ? (
+              <Field label="2FA secret">
+                <input
+                  value={mfaSecret}
+                  onChange={(e) => setMfaSecret(e.target.value)}
+                  placeholder="Optional authenticator secret"
+                  className="input mono"
+                />
+              </Field>
+            ) : (
+              <div className="py-3">
+                <VaultDashedAddButton label="Add 2FA" onClick={() => setShow2faEditor(true)} />
+              </div>
+            )}
             <Sep />
             <Field label="Folder">
               <select
@@ -350,8 +359,8 @@ export function NewItemModal({ open, onClose }: { open: boolean; onClose: () => 
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="block py-3">
-      <span className="mb-1.5 block text-xs font-medium text-brand">{label}</span>
+    <label className="block py-2">
+      <span className="mb-1 block text-[10px] font-bold text-ink-muted">{label}</span>
       {children}
     </label>
   );
