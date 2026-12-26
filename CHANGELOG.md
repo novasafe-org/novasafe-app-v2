@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.19
+
+### Changed
+
+Show vault item fields as label and value rows
+
 ## v1.1.18
 
 ### Changed
