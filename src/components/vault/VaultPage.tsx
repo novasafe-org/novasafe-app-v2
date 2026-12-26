@@ -1149,51 +1149,118 @@ function Inspector({
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto no-scrollbar">
         <div className={`mx-auto w-full ${ITEM_DETAIL_MAX} px-4 py-6 sm:px-6 md:px-8`}>
           {editing && draft ? (
-            <div className="space-y-4">
-              <Row label="Item name *">
-                <input
-                  value={draft.title}
-                  onChange={(e) => updateDraft("title", e.target.value)}
-                  className="field"
-                />
-              </Row>
+            <div className="space-y-7">
+              <DetailSection title="Basic Details">
+                <FieldStack>
+                  <Row label="Item name *">
+                    <input
+                      value={draft.title}
+                      onChange={(e) => updateDraft("title", e.target.value)}
+                      className={RECORD_FIELD_CLASS}
+                    />
+                  </Row>
+                  {(() => {
+                    const categoryFields = vaultCategoryFieldsFor(item.type);
+                    const primary = categoryFields[0];
+                    const secondary = categoryFields[1];
+                    return (
+                      <>
+                        <Row label={primary?.label ?? "Username or email"}>
+                          <input
+                            value={draft.username}
+                            onChange={(e) => updateDraft("username", e.target.value)}
+                            className={RECORD_FIELD_CLASS}
+                          />
+                        </Row>
+                        <Row label={secondary?.label ?? "Password"}>
+                          <input
+                            value={draft.password}
+                            onChange={(e) => updateDraft("password", e.target.value)}
+                            className={`${RECORD_FIELD_CLASS} mono`}
+                          />
+                        </Row>
+                      </>
+                    );
+                  })()}
+                  {show2faEditor ? (
+                    <Row label="2FA secret">
+                      <input
+                        value={draft.otpSecret}
+                        onChange={(e) => updateDraft("otpSecret", e.target.value)}
+                        className={`${RECORD_FIELD_CLASS} mono`}
+                        placeholder="Authenticator secret"
+                      />
+                    </Row>
+                  ) : null}
+                  {categoryShowsUrl(item.type) || draft.appPackage ? (
+                    <Row label="Website">
+                      <input
+                        value={draft.url}
+                        onChange={(e) => updateDraft("url", e.target.value)}
+                        className={RECORD_FIELD_CLASS}
+                      />
+                    </Row>
+                  ) : null}
+                  {categoryShowsUrl(item.type) || draft.appPackage ? (
+                    <Row label="Linked app">
+                      <input
+                        value={draft.appPackage}
+                        onChange={(e) => updateDraft("appPackage", e.target.value)}
+                        className={RECORD_FIELD_CLASS}
+                        placeholder="Android package or iOS bundle ID"
+                      />
+                    </Row>
+                  ) : null}
+                  <Row label="Folder">
+                    <div className="relative">
+                      <select
+                        value={draft.folderId}
+                        onChange={(e) => updateDraft("folderId", e.target.value)}
+                        className={`${RECORD_FIELD_CLASS} pr-6`}
+                      >
+                        <option value="">Choose a folder</option>
+                        {folders.map((folder) => (
+                          <option key={folder.id} value={folder.id}>
+                            {folder.name}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        className="pointer-events-none absolute right-0 top-1/2 size-4 -translate-y-1/2 text-ink-faint"
+                        strokeWidth={1.75}
+                      />
+                    </div>
+                  </Row>
+                  <Row label="Notes">
+                    <textarea
+                      value={draft.notes}
+                      onChange={(e) => updateDraft("notes", e.target.value)}
+                      rows={3}
+                      className={`${RECORD_FIELD_CLASS} min-h-[4.5rem] resize-none`}
+                      placeholder="Add details you may need later"
+                    />
+                  </Row>
+                </FieldStack>
+              </DetailSection>
+
               {(() => {
                 const categoryFields = vaultCategoryFieldsFor(item.type);
-                const primary = categoryFields[0];
                 const secondary = categoryFields[1];
-                return (
-                  <>
-                    <Row label={primary?.label ?? "Username or email"}>
-                      <input
-                        value={draft.username}
-                        onChange={(e) => updateDraft("username", e.target.value)}
-                        className="field"
-                      />
-                    </Row>
-                    <Row label={secondary?.label ?? "Password"}>
-                      <input
-                        value={draft.password}
-                        onChange={(e) => updateDraft("password", e.target.value)}
-                        className="field mono"
-                      />
-                    </Row>
-                    {secondary?.showGenerator ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const generated = generatePassword({ length: 20 });
-                          updateDraft("password", generated);
-                          toast.success("New password generated");
-                        }}
-                        className="flex w-full items-center gap-2 rounded-[13px] bg-accent px-3 py-3 text-left text-xs font-bold text-brand"
-                      >
-                        <Sparkles className="size-[18px] shrink-0" strokeWidth={1.75} />
-                        <span className="min-w-0 flex-1">Generate a strong password</span>
-                        <ChevronRight className="size-4 shrink-0" strokeWidth={1.75} />
-                      </button>
-                    ) : null}
-                  </>
-                );
+                return secondary?.showGenerator ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const generated = generatePassword({ length: 20 });
+                      updateDraft("password", generated);
+                      toast.success("New password generated");
+                    }}
+                    className="flex w-full items-center gap-2 py-1 text-left text-xs font-semibold text-brand"
+                  >
+                    <Sparkles className="size-[18px] shrink-0" strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1">Generate a strong password</span>
+                    <ChevronRight className="size-4 shrink-0" strokeWidth={1.75} />
+                  </button>
+                ) : null;
               })()}
 
               {item.password !== undefined && canUsePasswordHistory ? (
@@ -1204,92 +1271,31 @@ function Inspector({
               ) : null}
 
               {show2faEditor ? (
-                <div className="space-y-2">
-                  <Row label="2FA secret">
-                    <input
-                      value={draft.otpSecret}
-                      onChange={(e) => updateDraft("otpSecret", e.target.value)}
-                      className="field mono"
-                      placeholder="Authenticator secret"
-                    />
-                  </Row>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateDraft("otpSecret", "");
-                      setShow2faEditor(false);
-                    }}
-                    className="px-1 text-xs font-semibold text-destructive"
-                  >
-                    Remove 2FA
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateDraft("otpSecret", "");
+                    setShow2faEditor(false);
+                  }}
+                  className="text-xs font-semibold text-destructive"
+                >
+                  Remove 2FA
+                </button>
               ) : (
                 <VaultDashedAddButton label="Add 2FA" onClick={() => setShow2faEditor(true)} />
               )}
 
-              <CustomFieldsEditor fields={customFieldsDraft} onChange={setCustomFieldsDraft} />
+              <CustomFieldsEditor
+                fields={customFieldsDraft}
+                onChange={setCustomFieldsDraft}
+                appearance="record"
+              />
 
               {categoryShowsUrl(item.type) || draft.appPackage ? (
-                <div className="rounded-2xl border border-brand/15 bg-brand/[0.06] px-0 py-2.5">
-                  <div className="px-3">
-                    <Row label="Website">
-                      <input
-                        value={draft.url}
-                        onChange={(e) => updateDraft("url", e.target.value)}
-                        className="field"
-                      />
-                    </Row>
-                  </div>
-                  <div className="my-2.5 flex items-center gap-2.5 px-3">
-                    <div className="h-px flex-1 bg-brand/20" />
-                    <span className="text-[11px] font-bold text-brand">or</span>
-                    <div className="h-px flex-1 bg-brand/20" />
-                  </div>
-                  <div className="px-3">
-                    <Row label="Linked app">
-                      <input
-                        value={draft.appPackage}
-                        onChange={(e) => updateDraft("appPackage", e.target.value)}
-                        className="field"
-                        placeholder="Android package or iOS bundle ID"
-                      />
-                    </Row>
-                    <p className="px-1 pb-1 text-[10px] font-medium text-ink-muted">
-                      Tells autofill where to offer this login, on the website or in the app.
-                    </p>
-                  </div>
-                </div>
+                <p className="text-[11px] text-ink-muted">
+                  Linked app tells autofill where to offer this login, on the website or in the app.
+                </p>
               ) : null}
-
-              <label className="block rounded-[13px] border border-hairline bg-surface px-3 py-3">
-                <span className="block text-[11px] font-semibold text-ink-faint">Folder</span>
-                <select
-                  value={draft.folderId}
-                  onChange={(e) => updateDraft("folderId", e.target.value)}
-                  className="mt-0.5 w-full bg-transparent text-[13px] font-semibold text-ink outline-none"
-                >
-                  <option value="">Choose a folder</option>
-                  {folders.map((folder) => (
-                    <option key={folder.id} value={folder.id}>
-                      {folder.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="block">
-                <span className="mb-1.5 block px-0.5 text-[11px] font-bold text-brand">
-                  Notes <span className="font-medium text-ink-faint">Optional</span>
-                </span>
-                <textarea
-                  value={draft.notes}
-                  onChange={(e) => updateDraft("notes", e.target.value)}
-                  rows={3}
-                  className="field resize-none py-2.5"
-                  placeholder="Add details you may need later"
-                />
-              </label>
 
               <VaultAttachments itemId={item.id} editable />
             </div>
@@ -1443,10 +1449,12 @@ function Inspector({
         onConfirm={() => void handleDelete()}
       />
 
-      <style>{`.field{height:42px;padding:0 13px;border-radius:13px;border:1px solid var(--hairline);background:var(--surface);font-size:13px;font-weight:500;width:100%;outline:none}textarea.field{height:auto;min-height:84px}.field:focus{box-shadow:0 0 0 3px color-mix(in oklab, var(--brand) 22%, transparent);border-color:transparent}`}</style>
+      <style>{`.record-field{width:100%;border:0;background:transparent;padding:2px 0;font-size:15px;font-weight:500;color:var(--ink);outline:none;box-shadow:none;-webkit-appearance:none;appearance:none}textarea.record-field{min-height:72px}select.record-field{background-image:none}.record-field:focus{outline:none;box-shadow:none}`}</style>
     </div>
   );
 }
+
+const RECORD_FIELD_CLASS = "record-field";
 
 function DetailSection({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -1557,8 +1565,7 @@ function ViewField({
         type="button"
         onClick={handleCopy}
         className={cn(
-          "group relative mt-0.5 flex w-full items-center gap-2 rounded-lg py-0.5 text-left transition-colors",
-          hover && "bg-muted/45",
+          "group relative mt-0.5 flex w-full items-center gap-2 py-0.5 text-left",
           mutedEmpty && !value.trim() && "text-ink-faint",
         )}
       >
@@ -1610,11 +1617,11 @@ function ViewField({
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div>
-      <div className="mb-1 px-0.5 text-[10px] font-bold text-ink-muted">
+    <div className="py-2.5">
+      <div className="text-[11px] font-medium text-brand">
         <FieldLabel label={label} />
       </div>
-      <div className="flex items-center gap-2">{children}</div>
+      <div className={cn("mt-0.5", FIELD_VALUE_INDENT)}>{children}</div>
     </div>
   );
 }

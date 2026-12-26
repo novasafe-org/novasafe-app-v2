@@ -152,7 +152,7 @@ function CustomFieldRow({
 
   if (field.isSensitive || fieldType === "PASSWORD") {
     return (
-      <div className="group px-3 py-2.5">
+      <div className="group py-2.5">
         <div className="flex items-start justify-between gap-2">
           <p className="text-[11px] font-medium text-brand">
             <FieldLabel label={field.name} custom />
@@ -202,7 +202,7 @@ function CustomFieldRow({
   }
 
   return (
-    <div className="group flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-muted/40">
+    <div className="group flex w-full items-center gap-3 py-2.5 text-left">
       <div className="min-w-0 flex-1">
         <p className="text-[11px] font-medium text-brand">
           <FieldLabel label={field.name} custom />
@@ -363,9 +363,11 @@ function PasswordHistoryRow({
 export function CustomFieldsEditor({
   fields,
   onChange,
+  appearance = "form",
 }: {
   fields: CustomField[];
   onChange: (fields: CustomField[]) => void;
+  appearance?: "form" | "record";
 }) {
   const addField = () => {
     onChange([
@@ -384,24 +386,41 @@ export function CustomFieldsEditor({
     onChange(fields.filter((f) => f.id !== id));
   };
 
+  const record = appearance === "record";
+
   return (
-    <div className="space-y-2.5">
-      <div className="px-1">
-        <p className="text-[13px] font-bold text-ink">Custom fields</p>
-        <p className="mt-0.5 text-[10px] font-medium text-ink-muted">
-          Add additional information to this item.
+    <div className={record ? "space-y-0" : "space-y-2.5"}>
+      <div className={record ? "mb-1" : "px-1"}>
+        <p
+          className={
+            record
+              ? "text-[11px] font-semibold uppercase tracking-wide text-ink-faint"
+              : "text-[13px] font-bold text-ink"
+          }
+        >
+          Custom fields
         </p>
+        {record ? null : (
+          <p className="mt-0.5 text-[10px] font-medium text-ink-muted">
+            Add additional information to this item.
+          </p>
+        )}
       </div>
       {fields.map((field, index) => (
-        <CustomFieldEditCard
-          key={field.id}
-          index={index}
-          field={field}
-          onChange={(patch) => updateField(field.id, patch)}
-          onRemove={() => removeField(field.id)}
-        />
+        <div key={field.id}>
+          {appearance === "record" && index > 0 ? <Divider /> : null}
+          <CustomFieldEditCard
+            index={index}
+            field={field}
+            appearance={appearance}
+            onChange={(patch) => updateField(field.id, patch)}
+            onRemove={() => removeField(field.id)}
+          />
+        </div>
       ))}
-      <VaultDashedAddButton label="Add custom field" onClick={addField} />
+      <div className={record && fields.length > 0 ? "pt-2" : undefined}>
+        <VaultDashedAddButton label="Add custom field" onClick={addField} />
+      </div>
     </div>
   );
 }
@@ -411,26 +430,119 @@ function isSecretCustomField(field: CustomField) {
   return field.isSensitive || type === "PASSWORD" || type === "SECRET";
 }
 
+const recordInputClass =
+  "w-full border-0 bg-transparent px-0 py-0.5 text-[15px] font-medium text-ink outline-none placeholder:text-ink-faint";
+
 function CustomFieldEditCard({
   index,
   field,
   onChange,
   onRemove,
+  appearance = "form",
 }: {
   index: number;
   field: CustomField;
   onChange: (patch: Partial<CustomField>) => void;
   onRemove: () => void;
+  appearance?: "form" | "record";
 }) {
   const [revealed, setRevealed] = useState(false);
   const type = (field.type || "TEXT").toUpperCase();
   const secret = isSecretCustomField(field);
   const multiline = type === "MULTILINE";
+  const record = appearance === "record";
+  const inputClass = record ? recordInputClass : editorInputClass;
+
+  const typeSelect = (
+    <select
+      value={FIELD_TYPES.some((option) => option.value === type) ? type : "TEXT"}
+      onChange={(e) => {
+        const next = e.target.value as CustomFieldType;
+        onChange({
+          type: next,
+          isSensitive: next === "PASSWORD",
+        });
+        setRevealed(false);
+      }}
+      className={cn(
+        inputClass,
+        record && "w-auto appearance-none bg-transparent text-[11px] text-ink-muted",
+      )}
+      aria-label="Field type"
+    >
+      {FIELD_TYPES.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+
+  if (record) {
+    return (
+      <div className="py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <label className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] font-medium text-brand">
+            <FieldLabel label="" custom />
+            <input
+              value={field.name}
+              onChange={(e) => onChange({ name: e.target.value })}
+              placeholder="Field name"
+              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[11px] font-medium text-brand outline-none placeholder:text-ink-faint"
+              aria-label="Field label"
+            />
+          </label>
+          <div className="flex shrink-0 items-center gap-1">
+            {typeSelect}
+            <button
+              type="button"
+              onClick={onRemove}
+              aria-label={`Remove field ${index + 1}`}
+              className="grid size-7 place-items-center rounded-md text-destructive transition hover:bg-destructive/10"
+            >
+              <Trash2 className="size-4" />
+            </button>
+          </div>
+        </div>
+        <label className="mt-0.5 block">
+          {multiline ? (
+            <textarea
+              value={field.value}
+              onChange={(e) => onChange({ value: e.target.value })}
+              placeholder="Enter a value"
+              rows={3}
+              className={cn(inputClass, FIELD_VALUE_INDENT, "min-h-[4.5rem] resize-none")}
+            />
+          ) : (
+            <span className={cn("relative block", FIELD_VALUE_INDENT)}>
+              <input
+                value={field.value}
+                onChange={(e) => onChange({ value: e.target.value })}
+                placeholder="Enter a value"
+                type={secret && !revealed ? "password" : "text"}
+                className={cn(inputClass, secret && "pr-9")}
+              />
+              {secret ? (
+                <button
+                  type="button"
+                  onClick={() => setRevealed((value) => !value)}
+                  aria-label={revealed ? "Hide value" : "Reveal value"}
+                  className="absolute right-0 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-ink-faint hover:text-ink"
+                >
+                  {revealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                </button>
+              ) : null}
+            </span>
+          )}
+        </label>
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-2xl border border-hairline bg-surface p-3">
       <div className="mb-2.5 flex items-center justify-between">
-        <p className="text-[11px] font-bold text-ink-muted">Field {index + 1}</p>
+        <p className="text-[11px] font-bold text-ink-muted">{`Field ${index + 1}`}</p>
         <button
           type="button"
           onClick={onRemove}
@@ -447,29 +559,12 @@ function CustomFieldEditCard({
             value={field.name}
             onChange={(e) => onChange({ name: e.target.value })}
             placeholder="e.g. Customer ID"
-            className={editorInputClass}
+            className={inputClass}
           />
         </label>
         <label className="block">
           <span className="mb-1 block text-[10px] font-bold text-ink-muted">Type</span>
-          <select
-            value={FIELD_TYPES.some((option) => option.value === type) ? type : "TEXT"}
-            onChange={(e) => {
-              const next = e.target.value as CustomFieldType;
-              onChange({
-                type: next,
-                isSensitive: next === "PASSWORD",
-              });
-              setRevealed(false);
-            }}
-            className={editorInputClass}
-          >
-            {FIELD_TYPES.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+          {typeSelect}
         </label>
       </div>
       <label className="mt-2 block">
@@ -480,7 +575,7 @@ function CustomFieldEditCard({
             onChange={(e) => onChange({ value: e.target.value })}
             placeholder="Enter a value"
             rows={3}
-            className={cn(editorInputClass, "h-auto resize-none py-2.5")}
+            className={cn(inputClass, "h-auto resize-none py-2.5")}
           />
         ) : (
           <span className="relative block">
@@ -489,7 +584,7 @@ function CustomFieldEditCard({
               onChange={(e) => onChange({ value: e.target.value })}
               placeholder="Enter a value"
               type={secret && !revealed ? "password" : "text"}
-              className={cn(editorInputClass, secret && "pr-9")}
+              className={cn(inputClass, secret && "pr-9")}
             />
             {secret ? (
               <button
