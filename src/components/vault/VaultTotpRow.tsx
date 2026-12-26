@@ -31,12 +31,7 @@ export function VaultTotpRow({ secret }: { secret: string }) {
       <div className="text-[11px] font-medium text-brand">
         <FieldLabel label="2FA code" />
       </div>
-      <div
-        className={cn(
-          "mt-0.5 flex items-center gap-2 rounded-xl py-0.5 transition-colors",
-          hover && "bg-muted/45",
-        )}
-      >
+      <div className="mt-0.5 flex items-center gap-2 py-0.5">
         <span
           className={cn(
             "min-w-0 flex-1 font-mono text-[15px] tracking-[0.2em]",
