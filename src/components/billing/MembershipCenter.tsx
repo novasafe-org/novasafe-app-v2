@@ -375,7 +375,7 @@ export function MembershipCenter({
             },
             {
               title: "Premium protection",
-              description: "Unlimited storage with zero-knowledge encryption.",
+              description: "Unlimited storage for your vault.",
             },
           ].map((b) => (
             <BenefitCard key={b.title} title={b.title} description={b.description} />

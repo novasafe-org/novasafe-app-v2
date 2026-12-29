@@ -666,13 +666,13 @@ export function SecurityCenterDashboard({
         description="How NovaSafe keeps your vault private and encrypted"
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <TrustIndicator label="End-to-End Encryption" enabled hint="Only you can decrypt your data" />
-          <TrustIndicator label="Zero-Knowledge Security" enabled hint="NovaSafe cannot read your vault" />
+          <TrustIndicator label="Encryption in Transit" enabled hint="HTTPS between your devices and NovaSafe" />
+          <TrustIndicator label="Encryption at Rest" enabled hint="Passwords, notes, and card numbers, using keys NovaSafe manages" />
           <TrustIndicator label="AES-256 Encryption" enabled hint="Industry-standard cipher" />
           <TrustIndicator
             label="Encrypted Vault"
             enabled={settings.hasPassword}
-            hint={settings.hasPassword ? "Vault keys protected by master password" : "Set master password"}
+            hint={settings.hasPassword ? "Vault access protected by master password" : "Set master password"}
           />
           <TrustIndicator
             label="Secure Cloud Sync"
@@ -703,10 +703,10 @@ export function SecurityCenterDashboard({
           />
           <DangerAction
             title="Rotate encryption keys"
-            description="NovaSafe rotates keys automatically. Contact support for manual rotation."
+            description="NovaSafe manages encryption keys. Contact support with any questions."
             actionLabel="Learn more"
             onClick={() =>
-              toast.info("Encryption keys are rotated automatically. Contact support if you need assistance.")
+              toast.info("NovaSafe manages encryption keys. Contact support if you need assistance.")
             }
             disabled={busy}
           />

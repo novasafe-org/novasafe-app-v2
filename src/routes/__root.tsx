@@ -23,7 +23,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:title", content: "NovaSafe — Premium Encrypted Vault" },
       {
         property: "og:description",
-        content: "End-to-end encrypted vault for everything you keep safe.",
+        content: "Encrypted vault for everything you keep safe.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

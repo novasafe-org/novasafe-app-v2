@@ -388,9 +388,9 @@ export function ProfileDashboard({ user, data }: { user: ProfileUser; data: Prof
       <SectionCard title="Trust & privacy" description="How NovaSafe protects your data">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {[
-            { icon: Lock, text: "End-to-end encrypted" },
-            { icon: Eye, text: "Zero-knowledge architecture" },
-            { icon: Shield, text: "Encrypted before leaving your device" },
+            { icon: Lock, text: "Encrypted connections (HTTPS)" },
+            { icon: Eye, text: "Encryption keys managed by NovaSafe" },
+            { icon: Shield, text: "AES-256 encryption for passwords and notes" },
             { icon: Fingerprint, text: "Recovery protected" },
             { icon: Cloud, text: "Secure cloud sync enabled" },
             { icon: RefreshCw, text: "Continuous security monitoring" },
