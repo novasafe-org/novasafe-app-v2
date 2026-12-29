@@ -488,10 +488,10 @@ export function RecoveryCenter({
           />
           <EmergencyAction
             title="Rotate encryption keys"
-            description="NovaSafe rotates keys automatically. Contact support for manual rotation."
+            description="NovaSafe manages encryption keys. Contact support with any questions."
             actionLabel="Learn more"
             onClick={() =>
-              toast.info("Encryption keys rotate automatically. Contact support if needed.")
+              toast.info("NovaSafe manages encryption keys. Contact support if needed.")
             }
             disabled={busy}
           />
